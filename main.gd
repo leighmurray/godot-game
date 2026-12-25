@@ -1,20 +1,120 @@
 extends Node3D
-## Starter scene: shows the Blender-made rocket and lets you spin it by dragging.
-## Everything is built in code so the scene file stays trivial.
+## Marble Drift: tilt the world to roll a marble along floating courses to the gate.
+## Touch and drag anywhere (or use the arrow keys / WASD) to tilt.
+## Everything is built in code from the level data in _make_levels().
 
-var model: Node3D
-var spin_speed := 0.6
+const BALL_RADIUS := 0.5
+const GRAVITY := 30.0
+const TILT_STRENGTH := 0.5      # sideways pull at full tilt, as a fraction of gravity
+const FALL_Y := -14.0
+const STICK_RADIUS := 110.0
+
+class StickView extends Control:
+	var origin := Vector2.ZERO
+	var knob := Vector2.ZERO
+	var active := false
+
+	func _draw() -> void:
+		if not active:
+			return
+		draw_arc(origin, 110.0, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 5.0)
+		draw_circle(origin + knob * 110.0, 40.0, Color(1, 1, 1, 0.45))
+
+
+var levels: Array = []
+var level_index: int = 0
+var level_root: Node3D
+var ball: RigidBody3D
+var camera: Camera3D
+var movers: Array = []
+var start_pos: Vector3 = Vector3.ZERO
+var time_left: float = 0.0
+var crystals_total: int = 0
+var crystals_got: int = 0
+var state: String = "play"      # play, fell, finished, timeout
+var state_timer: float = 0.0
+var clock: float = 0.0
+
+var stick: Vector2 = Vector2.ZERO   # raw input, each axis -1..1
+var tilt: Vector2 = Vector2.ZERO    # smoothed
+var touch_id: int = -1
+var touch_origin: Vector2 = Vector2.ZERO
+
+var stick_view: StickView
+var level_label: Label
+var time_label: Label
+var crystal_label: Label
+var message_label: Label
+var crystal_scene: PackedScene
+var gate_scene: PackedScene
 
 
 func _ready() -> void:
-	# Physically based lighting: a sky that lights the scene and shows up in reflections,
-	# filmic tone mapping, and a sun that casts shadows.
+	crystal_scene = load("res://assets/crystal.glb") as PackedScene
+	gate_scene = load("res://assets/gate.glb") as PackedScene
+	levels = _make_levels()
+	_build_world()
+	_build_hud()
+	_start_level(0)
+
+
+# ---------------------------------------------------------------- levels
+
+func _make_levels() -> Array:
+	return [
+		{
+			"name": "1  First Roll", "time": 60.0, "start": Vector3(0, 1, 1),
+			"colors": [Color("3fa7d6"), Color("e8f1f2")],
+			"boxes": [
+				[Vector3(0, -0.5, -2), Vector3(8, 1, 10)],
+				[Vector3(0, -0.5, -17), Vector3(5, 1, 20)],
+				[Vector3(0, -0.5, -32), Vector3(9, 1, 10)],
+			],
+			"movers": [],
+			"crystals": [Vector3(0, 0.9, -8), Vector3(0, 0.9, -12), Vector3(0, 0.9, -16), Vector3(0, 0.9, -20), Vector3(0, 0.9, -24)],
+			"goal": Vector3(0, 0, -34),
+		},
+		{
+			"name": "2  Switchback", "time": 75.0, "start": Vector3(0, 1, 0),
+			"colors": [Color("f79d5c"), Color("fff3e0")],
+			"boxes": [
+				[Vector3(0, -0.5, -6), Vector3(6, 1, 16)],
+				[Vector3(7, -0.5, -12), Vector3(14, 1, 4)],
+				[Vector3(12, -0.5, -22), Vector3(4, 1, 16)],
+				[Vector3(6, -0.5, -29), Vector3(10, 1, 2)],
+				[Vector3(0, -0.5, -34), Vector3(6, 1, 10)],
+			],
+			"movers": [],
+			"crystals": [Vector3(7, 0.9, -12), Vector3(12, 0.9, -18), Vector3(12, 0.9, -24), Vector3(8, 0.9, -29), Vector3(4, 0.9, -29), Vector3(0, 0.9, -33)],
+			"goal": Vector3(0, 0, -37),
+		},
+		{
+			"name": "3  Updraft", "time": 90.0, "start": Vector3(0, 1, 0),
+			"colors": [Color("8e6bbf"), Color("efe6ff")],
+			"boxes": [
+				[Vector3(0, -0.5, -3), Vector3(6, 1, 10)],
+				[Vector3(0, 0.81, -12.96), Vector3(5, 1, 10), Vector3(15, 0, 0)],
+				[Vector3(0, 2.09, -21.5), Vector3(6, 1, 8)],
+				[Vector3(0, 2.09, -44), Vector3(8, 1, 9)],
+			],
+			"movers": [
+				{"a": Vector3(0, 2.09, -27.6), "b": Vector3(0, 2.09, -37.4), "size": Vector3(4, 1, 4), "period": 7.0},
+			],
+			"crystals": [Vector3(0, 2.2, -12.8), Vector3(-2, 3.5, -21), Vector3(2, 3.5, -21), Vector3(0, 3.5, -42)],
+			"goal": Vector3(0, 2.59, -46),
+		},
+	]
+
+
+# ---------------------------------------------------------------- world
+
+func _build_world() -> void:
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("1f2f52")
-	sky_material.sky_horizon_color = Color("9aa3b5")
+	sky_material.sky_top_color = Color("2a5298")
+	sky_material.sky_horizon_color = Color("b9d4ee")
+	sky_material.ground_horizon_color = Color("b9d4ee")
+	sky_material.ground_bottom_color = Color("6c8fb8")
 	sky_material.sun_angle_max = 0.0
-	sky_material.ground_horizon_color = Color("8a8f9c")
-	sky_material.ground_bottom_color = Color("2a2c33")
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
@@ -24,52 +124,288 @@ func _ready() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 6.0
-	env.ambient_light_energy = 0.6
+	env.ambient_light_energy = 0.7
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
 
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-50, 35, 0)
-	light.light_energy = 0.9
+	light.rotation_degrees = Vector3(-55, 30, 0)
+	light.light_energy = 1.0
 	light.shadow_enabled = true
+	light.directional_shadow_max_distance = 60.0
 	add_child(light)
 
-	var ground_material := StandardMaterial3D.new()
-	ground_material.albedo_color = Color("3b3d42")
-	ground_material.roughness = 0.85
-	var ground_mesh := PlaneMesh.new()
-	ground_mesh.size = Vector2(60, 60)
-	ground_mesh.material = ground_material
-	var ground := MeshInstance3D.new()
-	ground.mesh = ground_mesh
-	add_child(ground)
-
-	var camera := Camera3D.new()
-	camera.fov = 50
+	camera = Camera3D.new()
+	camera.fov = 75.0
 	add_child(camera)
-	camera.look_at_from_position(Vector3(0, 1.6, 6.5), Vector3(0, 1.4, 0))
 
-	model = (load("res://assets/rocket.glb") as PackedScene).instantiate()
-	add_child(model)
+	# The marble: a glossy ball with a painted pattern so you can see it roll.
+	ball = RigidBody3D.new()
+	ball.mass = 1.0
+	ball.gravity_scale = 0.0          # gravity is applied by hand so it can be tilted
+	ball.continuous_cd = true
+	ball.can_sleep = false
+	ball.linear_damp = 0.05
+	ball.angular_damp = 0.4
+	var ball_physics := PhysicsMaterial.new()
+	ball_physics.friction = 1.0
+	ball_physics.bounce = 0.25
+	ball.physics_material_override = ball_physics
+	var ball_shape := SphereShape3D.new()
+	ball_shape.radius = BALL_RADIUS
+	var ball_collider := CollisionShape3D.new()
+	ball_collider.shape = ball_shape
+	ball.add_child(ball_collider)
+	var ball_material := StandardMaterial3D.new()
+	ball_material.albedo_texture = _pattern_texture(8, 4, Color("e63946"), Color("f8f9fa"))
+	ball_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	ball_material.roughness = 0.15
+	ball_material.clearcoat_enabled = true
+	var ball_mesh := SphereMesh.new()
+	ball_mesh.radius = BALL_RADIUS
+	ball_mesh.height = BALL_RADIUS * 2.0
+	ball_mesh.material = ball_material
+	var ball_visual := MeshInstance3D.new()
+	ball_visual.mesh = ball_mesh
+	ball.add_child(ball_visual)
+	add_child(ball)
 
+
+func _pattern_texture(cols: int, rows: int, a: Color, b: Color) -> ImageTexture:
+	var image := Image.create(cols, rows, false, Image.FORMAT_RGB8)
+	for y in rows:
+		for x in cols:
+			image.set_pixel(x, y, a if (x + y) % 2 == 0 else b)
+	return ImageTexture.create_from_image(image)
+
+
+func _floor_material(a: Color, b: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = _pattern_texture(2, 2, a, b)
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	material.roughness = 0.6
+	return material
+
+
+func _add_box(body: PhysicsBody3D, size: Vector3, material: Material) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = material
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	body.add_child(visual)
+
+
+func _start_level(index: int) -> void:
+	level_index = index % levels.size()
+	if level_root != null:
+		level_root.queue_free()
+	level_root = Node3D.new()
+	add_child(level_root)
+	movers.clear()
+	var level: Dictionary = levels[level_index]
+	var colors: Array = level["colors"]
+	var material := _floor_material(colors[0], colors[1])
+
+	for entry in level["boxes"]:
+		var body := StaticBody3D.new()
+		body.position = entry[0]
+		if entry.size() > 2:
+			body.rotation_degrees = entry[2]
+		_add_box(body, entry[1], material)
+		level_root.add_child(body)
+
+	for entry in level["movers"]:
+		var mover := AnimatableBody3D.new()
+		mover.position = entry["a"]
+		_add_box(mover, entry["size"], material)
+		level_root.add_child(mover)
+		movers.append({"body": mover, "a": entry["a"], "b": entry["b"], "period": entry["period"]})
+
+	crystals_total = 0
+	crystals_got = 0
+	for point in level["crystals"]:
+		var crystal := Area3D.new()
+		crystal.position = point
+		var shape := SphereShape3D.new()
+		shape.radius = 0.75
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		crystal.add_child(collider)
+		crystal.add_child(crystal_scene.instantiate())
+		crystal.add_to_group("crystals")
+		crystal.body_entered.connect(_on_crystal_entered.bind(crystal))
+		level_root.add_child(crystal)
+		crystals_total += 1
+
+	var goal := Area3D.new()
+	goal.position = level["goal"]
+	var goal_shape := BoxShape3D.new()
+	goal_shape.size = Vector3(2.6, 3.0, 0.6)
+	var goal_collider := CollisionShape3D.new()
+	goal_collider.shape = goal_shape
+	goal_collider.position = Vector3(0, 1.5, 0)
+	goal.add_child(goal_collider)
+	goal.add_child(gate_scene.instantiate())
+	goal.body_entered.connect(_on_goal_entered)
+	level_root.add_child(goal)
+
+	start_pos = level["start"]
+	time_left = level["time"]
+	clock = 0.0
+	level_label.text = level["name"]
+	_respawn()
+	camera.global_position = start_pos + Vector3(0, 5.0, 9.0)
+	_set_state("play", "")
+
+
+func _respawn() -> void:
+	ball.linear_velocity = Vector3.ZERO
+	ball.angular_velocity = Vector3.ZERO
+	ball.global_position = start_pos
+	tilt = Vector2.ZERO
+
+
+func _set_state(new_state: String, message: String) -> void:
+	state = new_state
+	state_timer = 0.0
+	message_label.text = message
+
+
+func _on_crystal_entered(body: Node3D, crystal: Area3D) -> void:
+	if body == ball and not crystal.is_queued_for_deletion():
+		crystals_got += 1
+		crystal.queue_free()
+
+
+func _on_goal_entered(body: Node3D) -> void:
+	if body == ball and state == "play":
+		var last := level_index == levels.size() - 1
+		_set_state("finished", "All courses clear!" if last else "Course clear!")
+
+
+# ---------------------------------------------------------------- HUD and input
+
+func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	stick_view = StickView.new()
+	stick_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stick_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(stick_view)
+	level_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_LEFT, 34)
+	time_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_CENTER, 54)
+	crystal_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_RIGHT, 34)
+	message_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_CENTER, 72)
+	message_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	message_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+
+func _hud_label(layer: CanvasLayer, alignment: HorizontalAlignment, font_size: int) -> Label:
 	var label := Label.new()
-	label.text = "It works. Drag to spin."
-	label.add_theme_font_size_override("font_size", 28)
-	label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	label.position.y -= 60
+	label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	label.offset_left = 24.0
+	label.offset_right = -24.0
+	label.offset_top = 20.0
+	label.horizontal_alignment = alignment
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.add_theme_constant_override("outline_size", 10)
 	layer.add_child(label)
-
-
-func _process(delta: float) -> void:
-	model.rotate_y(spin_speed * delta)
+	return label
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenDrag:
-		model.rotate_y(event.relative.x * 0.01)
-	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		model.rotate_y(event.relative.x * 0.01)
+	if event is InputEventScreenTouch:
+		if event.pressed and touch_id == -1:
+			touch_id = event.index
+			touch_origin = event.position
+			stick = Vector2.ZERO
+			stick_view.origin = touch_origin
+			stick_view.knob = Vector2.ZERO
+			stick_view.active = true
+		elif not event.pressed and event.index == touch_id:
+			touch_id = -1
+			stick = Vector2.ZERO
+			stick_view.active = false
+		stick_view.queue_redraw()
+	elif event is InputEventScreenDrag and event.index == touch_id:
+		stick = ((event.position - touch_origin) / STICK_RADIUS).limit_length(1.0)
+		stick_view.knob = stick
+		stick_view.queue_redraw()
+
+
+func _read_keys() -> Vector2:
+	var keys := Vector2.ZERO
+	if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A):
+		keys.x -= 1.0
+	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
+		keys.x += 1.0
+	if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W):
+		keys.y -= 1.0
+	if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S):
+		keys.y += 1.0
+	return keys
+
+
+# ---------------------------------------------------------------- simulation
+
+func _physics_process(delta: float) -> void:
+	clock += delta
+	for mover in movers:
+		var phase: float = 0.5 - 0.5 * cos(clock * TAU / float(mover["period"]))
+		var a: Vector3 = mover["a"]
+		var b: Vector3 = mover["b"]
+		var body: AnimatableBody3D = mover["body"]
+		body.position = a.lerp(b, phase)
+
+	var wanted := stick if touch_id != -1 else _read_keys().limit_length(1.0)
+	if state != "play":
+		wanted = Vector2.ZERO
+	tilt = tilt.lerp(wanted, clampf(delta * 8.0, 0.0, 1.0))
+	# Screen right is world +X; screen up is world -Z (away from the camera).
+	var pull := Vector3(tilt.x * TILT_STRENGTH, -1.0, tilt.y * TILT_STRENGTH)
+	ball.apply_central_force(pull * GRAVITY * ball.mass)
+
+
+func _process(delta: float) -> void:
+	state_timer += delta
+	if state == "play":
+		time_left -= delta
+		if ball.global_position.y < FALL_Y:
+			_set_state("fell", "Fell off!")
+		elif time_left <= 0.0:
+			time_left = 0.0
+			_set_state("timeout", "Time's up!")
+	elif state == "fell" and state_timer > 1.2:
+		_respawn()
+		_set_state("play", "")
+	elif state == "timeout" and state_timer > 2.0:
+		_start_level(level_index)
+	elif state == "finished" and state_timer > 2.5:
+		_start_level(level_index + 1)
+
+	time_label.text = "%04.1f" % time_left
+	crystal_label.text = "%d / %d" % [crystals_got, crystals_total]
+	for crystal in get_tree().get_nodes_in_group("crystals"):
+		crystal.rotate_y(delta * 2.5)
+
+	# Camera trails behind the marble and rolls with the tilt, so the world looks tilted.
+	var target := ball.global_position
+	if state == "fell":
+		target.y = maxf(target.y, FALL_Y)
+	var wanted_pos := target + Vector3(0, 5.0, 9.0)
+	camera.global_position = camera.global_position.lerp(wanted_pos, clampf(delta * 6.0, 0.0, 1.0))
+	camera.look_at(target + Vector3(0, 0.6, -2.0))
+	camera.rotate_object_local(Vector3(0, 0, 1), tilt.x * 0.22)
+	camera.rotate_object_local(Vector3(1, 0, 0), -tilt.y * 0.08)

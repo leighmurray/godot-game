@@ -38,6 +38,11 @@ jobs:
       - name: Import assets
         run: '"$RUNNER_TEMP/godot" --headless --path . --import'
 
+      - name: Smoke test (run the game briefly and fail on script errors)
+        run: |
+          "$RUNNER_TEMP/godot" --headless --path . --quit-after 600 2>&1 | tee run.log
+          ! grep -E "SCRIPT ERROR|Parse Error" run.log
+
       - name: Export web build
         run: |
           mkdir -p build/web
