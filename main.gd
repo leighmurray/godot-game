@@ -47,11 +47,15 @@ var crystal_label: Label
 var message_label: Label
 var crystal_scene: PackedScene
 var gate_scene: PackedScene
+var floor_normal: ImageTexture
+var floor_rough: ImageTexture
 
 
 func _ready() -> void:
 	crystal_scene = load("res://assets/crystal.glb") as PackedScene
 	gate_scene = load("res://assets/gate.glb") as PackedScene
+	floor_normal = _texture("floor_normal.png")
+	floor_rough = _texture("floor_rough.png")
 	levels = _make_levels()
 	_build_world()
 	_build_hud()
@@ -64,7 +68,7 @@ func _make_levels() -> Array:
 	return [
 		{
 			"name": "1  First Roll", "time": 60.0, "start": Vector3(0, 1, 1),
-			"colors": [Color("3fa7d6"), Color("e8f1f2")],
+			"floor": "floor_1.png",
 			"boxes": [
 				[Vector3(0, -0.5, -2), Vector3(8, 1, 10)],
 				[Vector3(0, -0.5, -17), Vector3(5, 1, 20)],
@@ -76,7 +80,7 @@ func _make_levels() -> Array:
 		},
 		{
 			"name": "2  Switchback", "time": 75.0, "start": Vector3(0, 1, 0),
-			"colors": [Color("f79d5c"), Color("fff3e0")],
+			"floor": "floor_2.png",
 			"boxes": [
 				[Vector3(0, -0.5, -6), Vector3(6, 1, 16)],
 				[Vector3(7, -0.5, -12), Vector3(14, 1, 4)],
@@ -90,7 +94,7 @@ func _make_levels() -> Array:
 		},
 		{
 			"name": "3  Updraft", "time": 90.0, "start": Vector3(0, 1, 0),
-			"colors": [Color("8e6bbf"), Color("efe6ff")],
+			"floor": "floor_3.png",
 			"boxes": [
 				[Vector3(0, -0.5, -3), Vector3(6, 1, 10)],
 				[Vector3(0, 0.81, -12.96), Vector3(5, 1, 10), Vector3(15, 0, 0)],
@@ -159,8 +163,8 @@ func _build_world() -> void:
 	ball_collider.shape = ball_shape
 	ball.add_child(ball_collider)
 	var ball_material := StandardMaterial3D.new()
-	ball_material.albedo_texture = _pattern_texture(8, 4, Color("e63946"), Color("f8f9fa"))
-	ball_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	ball_material.albedo_texture = _texture("marble.png")
+	ball_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	ball_material.roughness = 0.15
 	ball_material.clearcoat_enabled = true
 	var ball_mesh := SphereMesh.new()
@@ -173,22 +177,28 @@ func _build_world() -> void:
 	add_child(ball)
 
 
-func _pattern_texture(cols: int, rows: int, a: Color, b: Color) -> ImageTexture:
-	var image := Image.create(cols, rows, false, Image.FORMAT_RGB8)
-	for y in rows:
-		for x in cols:
-			image.set_pixel(x, y, a if (x + y) % 2 == 0 else b)
+## Loads a texture with mipmaps, so tiles stay smooth in the distance.
+func _texture(file: String) -> ImageTexture:
+	var image: Image = (load("res://assets/" + file) as Texture2D).get_image()
+	if image.is_compressed():
+		image.decompress()
+	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 
 
-func _floor_material(a: Color, b: Color) -> StandardMaterial3D:
+## "fixed" floors line their tiles up across the world; ramps and moving platforms carry their own.
+func _floor_material(albedo: ImageTexture, fixed: bool) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
-	material.albedo_texture = _pattern_texture(2, 2, a, b)
-	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	material.albedo_texture = albedo
+	material.normal_enabled = true
+	material.normal_texture = floor_normal
+	material.roughness_texture = floor_rough
+	material.roughness = 1.0
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	material.uv1_triplanar = true
-	material.uv1_world_triplanar = true
+	material.uv1_world_triplanar = fixed
+	material.uv1_triplanar_sharpness = 8.0
 	material.uv1_scale = Vector3(0.5, 0.5, 0.5)
-	material.roughness = 0.6
 	return material
 
 
@@ -214,21 +224,22 @@ func _start_level(index: int) -> void:
 	add_child(level_root)
 	movers.clear()
 	var level: Dictionary = levels[level_index]
-	var colors: Array = level["colors"]
-	var material := _floor_material(colors[0], colors[1])
+	var albedo := _texture(level["floor"])
+	var material := _floor_material(albedo, true)
+	var loose_material := _floor_material(albedo, false)
 
 	for entry in level["boxes"]:
 		var body := StaticBody3D.new()
 		body.position = entry[0]
 		if entry.size() > 2:
 			body.rotation_degrees = entry[2]
-		_add_box(body, entry[1], material)
+		_add_box(body, entry[1], loose_material if entry.size() > 2 else material)
 		level_root.add_child(body)
 
 	for entry in level["movers"]:
 		var mover := AnimatableBody3D.new()
 		mover.position = entry["a"]
-		_add_box(mover, entry["size"], material)
+		_add_box(mover, entry["size"], loose_material)
 		level_root.add_child(mover)
 		movers.append({"body": mover, "a": entry["a"], "b": entry["b"], "period": entry["period"]})
 
@@ -328,6 +339,11 @@ func _hud_label(layer: CanvasLayer, alignment: HorizontalAlignment, font_size: i
 
 
 func _input(event: InputEvent) -> void:
+	# Number keys jump straight to a course (for testing on a keyboard).
+	if event is InputEventKey and event.pressed and not event.echo:
+		var pick: int = event.keycode - KEY_1
+		if pick >= 0 and pick < levels.size():
+			_start_level(pick)
 	if event is InputEventScreenTouch:
 		if event.pressed and touch_id == -1:
 			touch_id = event.index
