@@ -31,10 +31,10 @@ def finish(obj, mat, smooth=True):
 
 def build_rocket():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    white = material("Hull", (0.9, 0.9, 0.92), roughness=0.3)
-    red = material("Trim", (0.8, 0.08, 0.06), roughness=0.35)
-    dark = material("Engine", (0.08, 0.08, 0.1), metallic=1.0, roughness=0.4)
-    glass = material("Window", (0.1, 0.45, 0.9), metallic=0.2, roughness=0.1)
+    white = material("Hull", (0.9, 0.9, 0.92), roughness=0.18)
+    red = material("Trim", (0.8, 0.08, 0.06), metallic=0.6, roughness=0.25)
+    dark = material("Engine", (0.55, 0.56, 0.6), metallic=1.0, roughness=0.3)
+    glass = material("Window", (0.1, 0.45, 0.9), metallic=0.9, roughness=0.05)
 
     # Blender is Z-up; the glTF exporter converts to Godot's Y-up.
     bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.5, depth=1.8, location=(0, 0, 1.3))

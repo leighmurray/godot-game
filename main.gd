@@ -7,19 +7,40 @@ var spin_speed := 0.6
 
 
 func _ready() -> void:
+	# Physically based lighting: a sky that lights the scene and shows up in reflections,
+	# filmic tone mapping, and a sun that casts shadows.
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color("27447a")
+	sky_material.sky_horizon_color = Color("c9d3e6")
+	sky_material.ground_horizon_color = Color("8a8f9c")
+	sky_material.ground_bottom_color = Color("2a2c33")
+	var sky := Sky.new()
+	sky.sky_material = sky_material
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("12111c")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("8a8fb0")
-	env.ambient_light_energy = 0.7
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
 
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-45, 35, 0)
+	light.rotation_degrees = Vector3(-50, 35, 0)
+	light.light_energy = 1.4
+	light.shadow_enabled = true
 	add_child(light)
+
+	var ground_material := StandardMaterial3D.new()
+	ground_material.albedo_color = Color("5c6470")
+	ground_material.roughness = 0.55
+	var ground_mesh := PlaneMesh.new()
+	ground_mesh.size = Vector2(60, 60)
+	ground_mesh.material = ground_material
+	var ground := MeshInstance3D.new()
+	ground.mesh = ground_mesh
+	add_child(ground)
 
 	var camera := Camera3D.new()
 	camera.fov = 50
