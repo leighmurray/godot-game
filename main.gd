@@ -125,13 +125,14 @@ func _build_world() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 6.0
 	env.ambient_light_energy = 0.7
+	env.tonemap_exposure = 0.6
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
 
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-55, 30, 0)
-	light.light_energy = 1.0
+	light.light_energy = 0.7
 	light.shadow_enabled = true
 	light.directional_shadow_max_distance = 60.0
 	add_child(light)
@@ -277,6 +278,7 @@ func _respawn() -> void:
 
 func _set_state(new_state: String, message: String) -> void:
 	state = new_state
+	ball.linear_damp = 3.0 if new_state == "finished" else 0.05
 	state_timer = 0.0
 	message_label.text = message
 
@@ -375,7 +377,8 @@ func _physics_process(delta: float) -> void:
 	tilt = tilt.lerp(wanted, clampf(delta * 8.0, 0.0, 1.0))
 	# Screen right is world +X; screen up is world -Z (away from the camera).
 	var pull := Vector3(tilt.x * TILT_STRENGTH, -1.0, tilt.y * TILT_STRENGTH)
-	ball.apply_central_force(pull * GRAVITY * ball.mass)
+	if state != "finished":           # after the gate the marble floats to a stop
+		ball.apply_central_force(pull * GRAVITY * ball.mass)
 
 
 func _process(delta: float) -> void:
