@@ -31,7 +31,7 @@ def finish(obj, mat, smooth=True):
 
 def build_rocket():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    white = material("Hull", (0.9, 0.9, 0.92), roughness=0.18)
+    white = material("Hull", (0.72, 0.72, 0.74), roughness=0.22)
     red = material("Trim", (0.8, 0.08, 0.06), metallic=0.6, roughness=0.25)
     dark = material("Engine", (0.55, 0.56, 0.6), metallic=1.0, roughness=0.3)
     glass = material("Window", (0.1, 0.45, 0.9), metallic=0.9, roughness=0.05)
