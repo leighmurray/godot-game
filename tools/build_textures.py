@@ -47,22 +47,20 @@ normal /= np.linalg.norm(normal, axis=2, keepdims=True)
 save(normal * 0.5 + 0.5, "floor_normal.png")
 save(0.7 * (1 - tile) + tile * (0.16 + 0.12 * checker), "floor_rough.png")
 
-# Marble: a dark ball with glowing seams, belt and diamonds. Drawn at 2x and reduced.
+# Ball: clear glass with glowing seams, belt and diamonds. Drawn at 2x and reduced.
 w, h = 2048, 1024
 yy, xx = np.mgrid[0:h, 0:w]
 lat = np.abs((yy + 0.5) / h - 0.5) * 180
-pink, cyan, dark, mid = rgb("ff2d95"), rgb("35e8ff"), rgb("12132a"), rgb("34386a")
-panel = ((xx * 6 // w) % 2 == 0)[..., None]
-albedo = np.where(panel, dark, mid)
+pink, cyan = rgb("ff2d95"), rgb("35e8ff")
 glow = np.zeros((h, w, 3))
 seam = np.abs((xx * 6 / w + 0.5) % 1 - 0.5) / 6 * 360 * np.cos(np.radians(lat))
-glow[(seam < 1.8) & (lat < 74)] = cyan
-glow[np.abs(lat - 74) < 2.2] = cyan
-glow[lat < 16] = pink
-glow[lat < 12] = 0
-diamond = np.abs((xx * 12 / w) % 1 - 0.5) / 12 * 360 + lat
-glow[diamond < 8] = pink
-albedo = np.where(glow.max(axis=2, keepdims=True) > 0, glow * 0.5, albedo)
-for arr, name in ((albedo, "marble.png"), (glow, "marble_glow.png")):
+glow[(seam < 1.5) & (lat < 74)] = cyan
+glow[np.abs(lat - 74) < 1.8] = cyan
+glow[(lat < 10) & (lat > 7.5)] = pink
+glow[np.abs((xx * 12 / w) % 1 - 0.5) / 12 * 360 + lat < 5] = pink
+lit = glow.max(axis=2, keepdims=True) > 0
+albedo = np.where(lit, glow * 0.5, rgb("7fa8ff"))
+rgba = np.dstack([albedo, np.where(lit, 0.95, 0.10)])
+for arr, name in ((rgba, "ball.png"), (glow, "ball_glow.png")):
     img = Image.fromarray((arr * 255).astype(np.uint8)).resize((1024, 512), Image.LANCZOS)
     img.save(os.path.join(OUT, name), optimize=True)

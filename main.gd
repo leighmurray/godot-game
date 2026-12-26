@@ -1,5 +1,5 @@
 extends Node3D
-## Marble Drift: tilt the world to roll a marble along floating courses to the gate.
+## Marble Drift: tilt the world to roll Zip the robot, in a glass ball, along floating courses to the gate.
 ## Touch and drag anywhere (or use the arrow keys / WASD) to tilt.
 ## Everything is built in code from the level data in _make_levels().
 
@@ -8,6 +8,8 @@ const GRAVITY := 30.0
 const TILT_STRENGTH := 0.5      # sideways pull at full tilt, as a fraction of gravity
 const FALL_Y := -14.0
 const STICK_RADIUS := 110.0
+const CAMERA_OFFSET := Vector3(0, 4.0, 6.6)
+const BUMPER_KICK := 9.0
 
 class StickView extends Control:
 	var origin := Vector2.ZERO
@@ -27,6 +29,13 @@ var level_root: Node3D
 var ball: RigidBody3D
 var camera: Camera3D
 var movers: Array = []
+var spinners: Array = []
+var robot: Node3D
+var robot_parts: Dictionary = {}
+var stride: float = 0.0
+var sounds: Dictionary = {}
+var mute_label: Label
+var bumper_scene: PackedScene
 var start_pos: Vector3 = Vector3.ZERO
 var time_left: float = 0.0
 var crystals_total: int = 0
@@ -56,6 +65,7 @@ var floor_rough: ImageTexture
 func _ready() -> void:
 	crystal_scene = load("res://assets/crystal.glb") as PackedScene
 	gate_scene = load("res://assets/gate.glb") as PackedScene
+	bumper_scene = load("res://assets/bumper.glb") as PackedScene
 	floor_albedo = _texture("floor_albedo.png")
 	floor_glow = _texture("floor_glow.png")
 	floor_normal = _texture("floor_normal.png")
@@ -63,6 +73,7 @@ func _ready() -> void:
 	levels = _make_levels()
 	_build_world()
 	_build_hud()
+	_build_sounds()
 	_start_level(0)
 
 
@@ -110,6 +121,56 @@ func _make_levels() -> Array:
 			],
 			"crystals": [Vector3(0, 2.2, -12.8), Vector3(-2, 3.5, -21), Vector3(2, 3.5, -21), Vector3(0, 3.5, -42)],
 			"goal": Vector3(0, 2.59, -46),
+		},
+		{
+			"name": "4  Pinball", "time": 75.0, "start": Vector3(0, 1, 0),
+			"line": Color("ff3d8b"), "rim": Color("2fd9ff"),
+			"boxes": [
+				[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
+				[Vector3(0, -0.5, -17), Vector3(10, 1, 24)],
+				[Vector3(0, -0.5, -34), Vector3(6, 1, 10)],
+			],
+			"movers": [],
+			"bumpers": [Vector3(-2.5, 0, -9), Vector3(2.5, 0, -9), Vector3(0, 0, -13), Vector3(-3, 0, -17), Vector3(3, 0, -17), Vector3(0, 0, -21), Vector3(-2.5, 0, -25), Vector3(2.5, 0, -25)],
+			"crystals": [Vector3(0, 0.9, -9), Vector3(-2.4, 0.9, -13), Vector3(2.4, 0.9, -13), Vector3(0, 0.9, -17), Vector3(-2.4, 0.9, -21), Vector3(2.4, 0.9, -21), Vector3(0, 0.9, -25)],
+			"goal": Vector3(0, 0, -37),
+		},
+		{
+			"name": "5  Turnstile", "time": 90.0, "start": Vector3(0, 1, 0),
+			"line": Color("2f8dff"), "rim": Color("ffb020"),
+			"boxes": [
+				[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
+				[Vector3(0, -0.5, -11), Vector3(10, 1, 12)],
+				[Vector3(0, -0.5, -20), Vector3(3, 1, 6)],
+				[Vector3(0, -0.5, -29), Vector3(10, 1, 12)],
+				[Vector3(0, -0.5, -39), Vector3(6, 1, 8)],
+			],
+			"movers": [],
+			"spinners": [
+				{"at": Vector3(0, 0.5, -11), "length": 8.0, "speed": 0.8},
+				{"at": Vector3(0, 0.5, -29), "length": 8.0, "speed": -1.0},
+			],
+			"crystals": [Vector3(-3.2, 0.9, -11), Vector3(3.2, 0.9, -11), Vector3(0, 0.9, -20), Vector3(-3.2, 0.9, -29), Vector3(3.2, 0.9, -29)],
+			"goal": Vector3(0, 0, -41),
+		},
+		{
+			"name": "6  Tightrope", "time": 120.0, "start": Vector3(0, 1, 0),
+			"line": Color("19c98f"), "rim": Color("ff4fd8"),
+			"boxes": [
+				[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
+				[Vector3(0, -0.5, -11), Vector3(1.5, 1, 12)],
+				[Vector3(0, -0.5, -19.5), Vector3(5, 1, 5)],
+				[Vector3(7.5, -0.5, -19.5), Vector3(10, 1, 1.5)],
+				[Vector3(14.5, -0.5, -19.5), Vector3(4, 1, 5)],
+				[Vector3(14.5, -0.5, -38.5), Vector3(5, 1, 5)],
+				[Vector3(14.5, -0.5, -46), Vector3(1.5, 1, 10)],
+				[Vector3(14.5, -0.5, -54), Vector3(6, 1, 6)],
+			],
+			"movers": [
+				{"a": Vector3(14.5, -0.5, -24.1), "b": Vector3(14.5, -0.5, -33.9), "size": Vector3(4, 1, 4), "period": 7.0},
+			],
+			"crystals": [Vector3(0, 0.9, -9), Vector3(0, 0.9, -13), Vector3(5, 0.9, -19.5), Vector3(9, 0.9, -19.5), Vector3(14.5, 0.9, -38.5), Vector3(14.5, 0.9, -44), Vector3(14.5, 0.9, -48)],
+			"goal": Vector3(14.5, 0, -55),
 		},
 	]
 
@@ -163,12 +224,15 @@ func _build_world() -> void:
 	camera.fov = 75.0
 	add_child(camera)
 
-	# The marble: a glossy ball with a painted pattern so you can see it roll.
+	# The ball: clear glass with glowing seams, so you can see it roll.
 	ball = RigidBody3D.new()
 	ball.mass = 1.0
 	ball.gravity_scale = 0.0          # gravity is applied by hand so it can be tilted
 	ball.continuous_cd = true
 	ball.can_sleep = false
+	ball.contact_monitor = true
+	ball.max_contacts_reported = 6
+	ball.body_entered.connect(_on_ball_hit)
 	ball.linear_damp = 0.05
 	ball.angular_damp = 0.4
 	var ball_physics := PhysicsMaterial.new()
@@ -181,12 +245,14 @@ func _build_world() -> void:
 	ball_collider.shape = ball_shape
 	ball.add_child(ball_collider)
 	var ball_material := StandardMaterial3D.new()
-	ball_material.albedo_texture = _texture("marble.png")
+	ball_material.albedo_texture = _texture("ball.png")
+	ball_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ball_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	ball_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	ball_material.emission_enabled = true
 	ball_material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	ball_material.emission = Color.WHITE
-	ball_material.emission_texture = _texture("marble_glow.png")
+	ball_material.emission_texture = _texture("ball_glow.png")
 	ball_material.roughness = 0.15
 	ball_material.clearcoat_enabled = true
 	var ball_mesh := SphereMesh.new()
@@ -200,8 +266,16 @@ func _build_world() -> void:
 	ball_light.light_color = Color("ff7ac0")
 	ball_light.light_energy = 1.2
 	ball_light.omni_range = 4.5
+	ball_light.light_cull_mask = 1          # layer 2 is the robot, which sits right at the light
 	ball.add_child(ball_light)
 	add_child(ball)
+
+	robot = (load("res://assets/robot.glb") as PackedScene).instantiate()
+	add_child(robot)
+	for part in ["LegL", "LegR", "ArmL", "ArmR"]:
+		robot_parts[part] = robot.find_child(part, true, false)
+	for mesh in robot.find_children("*", "MeshInstance3D", true, false):
+		mesh.layers = 2
 
 
 ## Loads a texture with mipmaps, so tiles stay smooth in the distance.
@@ -295,6 +369,7 @@ func _start_level(index: int) -> void:
 	level_root = Node3D.new()
 	add_child(level_root)
 	movers.clear()
+	spinners.clear()
 	var level: Dictionary = levels[level_index]
 	var material := _floor_material(level["line"], true)
 	var loose_material := _floor_material(level["line"], false)
@@ -319,6 +394,29 @@ func _start_level(index: int) -> void:
 		_add_rims(mover, entry["size"], rim, [])
 		level_root.add_child(mover)
 		movers.append({"body": mover, "a": entry["a"], "b": entry["b"], "period": entry["period"]})
+
+	for point in level.get("bumpers", []):
+		var bumper := StaticBody3D.new()
+		bumper.position = point
+		var bumper_shape := CylinderShape3D.new()
+		bumper_shape.radius = 0.8
+		bumper_shape.height = 2.0
+		var bumper_collider := CollisionShape3D.new()
+		bumper_collider.shape = bumper_shape
+		bumper_collider.position.y = 1.0
+		bumper.add_child(bumper_collider)
+		bumper.add_child(bumper_scene.instantiate())
+		bumper.add_to_group("bumpers")
+		level_root.add_child(bumper)
+
+	for entry in level.get("spinners", []):
+		var spinner := AnimatableBody3D.new()
+		spinner.position = entry["at"]
+		var bar := Vector3(entry["length"], 0.6, 0.4)
+		_add_box(spinner, bar, loose_material)
+		_add_rims(spinner, bar, rim, [])
+		level_root.add_child(spinner)
+		spinners.append({"body": spinner, "speed": entry["speed"]})
 
 	crystals_total = 0
 	crystals_got = 0
@@ -353,7 +451,7 @@ func _start_level(index: int) -> void:
 	clock = 0.0
 	level_label.text = level["name"]
 	_respawn()
-	camera.global_position = start_pos + Vector3(0, 5.0, 9.0)
+	camera.global_position = start_pos + CAMERA_OFFSET
 	_set_state("play", "")
 
 
@@ -374,13 +472,60 @@ func _set_state(new_state: String, message: String) -> void:
 func _on_crystal_entered(body: Node3D, crystal: Area3D) -> void:
 	if body == ball and not crystal.is_queued_for_deletion():
 		crystals_got += 1
+		sounds["pickup"].pitch_scale = 1.0 + 0.06 * crystals_got
+		sounds["pickup"].play()
 		crystal.queue_free()
 
 
 func _on_goal_entered(body: Node3D) -> void:
 	if body == ball and state == "play":
+		sounds["goal"].play()
 		var last := level_index == levels.size() - 1
 		_set_state("finished", "All courses clear!" if last else "Course clear!")
+
+
+func _on_ball_hit(body: Node) -> void:
+	if body.is_in_group("bumpers") and state == "play":
+		var away: Vector3 = ball.global_position - (body as Node3D).global_position
+		away.y = 0.0
+		away = away.normalized()
+		var velocity := ball.linear_velocity
+		velocity -= away * velocity.dot(away)
+		ball.linear_velocity = velocity + away * BUMPER_KICK
+		sounds["bumper"].play()
+		var tween := create_tween()
+		tween.tween_property(body.get_child(1), "scale", Vector3(1.25, 1.1, 1.25), 0.05)
+		tween.tween_property(body.get_child(1), "scale", Vector3.ONE, 0.25)
+
+
+# ---------------------------------------------------------------- sound
+
+func _build_sounds() -> void:
+	for sound_name in ["pickup", "fall", "bumper", "goal", "timeout", "roll", "music"]:
+		var stream := load("res://assets/%s.wav" % sound_name) as AudioStreamWAV
+		if sound_name in ["roll", "music"]:
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_begin = 0
+			stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+		var player := AudioStreamPlayer.new()
+		player.stream = stream
+		add_child(player)
+		sounds[sound_name] = player
+	sounds["music"].volume_db = -9.0
+	sounds["roll"].volume_db = -80.0
+
+
+## Browsers only allow sound after the first touch or key press.
+func _start_audio() -> void:
+	if not sounds["music"].playing:
+		sounds["music"].play()
+		sounds["roll"].play()
+
+
+func _toggle_mute() -> void:
+	var muted := not AudioServer.is_bus_mute(0)
+	AudioServer.set_bus_mute(0, muted)
+	mute_label.text = "Sound off" if muted else "Sound on"
 
 
 # ---------------------------------------------------------------- HUD and input
@@ -395,6 +540,12 @@ func _build_hud() -> void:
 	level_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_LEFT, 34)
 	time_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_CENTER, 54)
 	crystal_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_RIGHT, 34)
+	mute_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_RIGHT, 28)
+	mute_label.offset_top = 76.0
+	mute_label.text = "Sound on"
+	var skip_label := _hud_label(layer, HORIZONTAL_ALIGNMENT_LEFT, 28)
+	skip_label.offset_top = 76.0
+	skip_label.text = "Next course"
 	message_label = _hud_label(layer, HORIZONTAL_ALIGNMENT_CENTER, 72)
 	message_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	message_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -421,6 +572,19 @@ func _input(event: InputEvent) -> void:
 		var pick: int = event.keycode - KEY_1
 		if pick >= 0 and pick < levels.size():
 			_start_level(pick)
+		elif event.keycode == KEY_M:
+			_toggle_mute()
+	if (event is InputEventScreenTouch or event is InputEventKey) and event.pressed:
+		_start_audio()
+	# The two small labels under the top corners work as buttons.
+	if event is InputEventScreenTouch and event.pressed and event.position.y > 60.0 and event.position.y < 135.0:
+		var width := get_viewport().get_visible_rect().size.x
+		if event.position.x > width - 190.0:
+			_toggle_mute()
+			return
+		if event.position.x < 200.0:
+			_start_level(level_index + 1)
+			return
 	if event is InputEventScreenTouch:
 		if event.pressed and touch_id == -1:
 			touch_id = event.index
@@ -463,6 +627,8 @@ func _physics_process(delta: float) -> void:
 		var b: Vector3 = mover["b"]
 		var body: AnimatableBody3D = mover["body"]
 		body.position = a.lerp(b, phase)
+	for spinner in spinners:
+		spinner["body"].rotation.y = clock * float(spinner["speed"])
 
 	var wanted := stick if touch_id != -1 else _read_keys().limit_length(1.0)
 	if state != "play":
@@ -480,9 +646,11 @@ func _process(delta: float) -> void:
 		time_left -= delta
 		if ball.global_position.y < FALL_Y:
 			_set_state("fell", "Fell off!")
+			sounds["fall"].play()
 		elif time_left <= 0.0:
 			time_left = 0.0
 			_set_state("timeout", "Time's up!")
+			sounds["timeout"].play()
 	elif state == "fell" and state_timer > 1.2:
 		_respawn()
 		_set_state("play", "")
@@ -490,6 +658,12 @@ func _process(delta: float) -> void:
 		_start_level(level_index)
 	elif state == "finished" and state_timer > 2.5:
 		_start_level(level_index + 1)
+
+	_animate_robot(delta)
+	var rolling := ball.linear_velocity.length() if state == "play" and ball.get_contact_count() > 0 else 0.0
+	var loudness := clampf(rolling / 14.0, 0.0, 1.0)
+	sounds["roll"].volume_db = lerpf(sounds["roll"].volume_db, linear_to_db(maxf(loudness * 0.8, 0.0001)), clampf(delta * 12.0, 0.0, 1.0))
+	sounds["roll"].pitch_scale = 0.7 + loudness * 0.8
 
 	time_label.text = "%04.1f" % time_left
 	crystal_label.text = "%d / %d" % [crystals_got, crystals_total]
@@ -500,8 +674,37 @@ func _process(delta: float) -> void:
 	var target := ball.global_position
 	if state == "fell":
 		target.y = maxf(target.y, FALL_Y)
-	var wanted_pos := target + Vector3(0, 5.0, 9.0)
+	var wanted_pos := target + CAMERA_OFFSET
 	camera.global_position = camera.global_position.lerp(wanted_pos, clampf(delta * 6.0, 0.0, 1.0))
 	camera.look_at(target + Vector3(0, 0.6, -2.0))
 	camera.rotate_object_local(Vector3(0, 0, 1), tilt.x * 0.22)
 	camera.rotate_object_local(Vector3(1, 0, 0), -tilt.y * 0.08)
+
+
+## Zip stays upright inside the ball, turns to face the way it rolls and runs to keep up.
+func _animate_robot(delta: float) -> void:
+	robot.global_position = ball.global_position
+	var flat := Vector3(ball.linear_velocity.x, 0, ball.linear_velocity.z)
+	var speed := flat.length()
+	var swing := 0.0
+	var arm_lift := 0.0
+	if state == "fell" or ball.global_position.y < start_pos.y - 5.0:
+		stride += delta * 26.0                            # panic
+		swing = 0.9
+		arm_lift = 2.6
+	elif state == "finished":
+		stride += delta * 11.0                            # dance
+		swing = 0.35
+		arm_lift = 2.8
+		robot.rotate_y(delta * 6.0)
+		robot.global_position.y += absf(sin(stride)) * 0.04
+	else:
+		stride += delta * minf(speed * 2.6, 24.0)
+		swing = clampf(speed * 0.22, 0.0, 0.95)
+		if speed > 0.4:
+			robot.rotation.y = lerp_angle(robot.rotation.y, atan2(-flat.x, -flat.z), clampf(delta * 10.0, 0.0, 1.0))
+		robot.global_position.y += absf(cos(stride)) * 0.02 * swing
+	robot_parts["LegL"].rotation.x = sin(stride) * swing
+	robot_parts["LegR"].rotation.x = -sin(stride) * swing
+	robot_parts["ArmL"].rotation.x = arm_lift - sin(stride) * swing
+	robot_parts["ArmR"].rotation.x = arm_lift + sin(stride) * swing
