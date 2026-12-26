@@ -41,7 +41,7 @@ jobs:
       - name: Smoke test (run the game briefly and fail on script errors)
         run: |
           "$RUNNER_TEMP/godot" --headless --path . --quit-after 600 2>&1 | tee run.log
-          ! grep -E "SCRIPT ERROR|Parse Error" run.log
+          ! grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR" run.log
 
       - name: Autopilot (every course must be beatable)
         timeout-minutes: 3

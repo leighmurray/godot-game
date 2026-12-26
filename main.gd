@@ -47,6 +47,8 @@ var crystal_label: Label
 var message_label: Label
 var crystal_scene: PackedScene
 var gate_scene: PackedScene
+var floor_albedo: ImageTexture
+var floor_glow: ImageTexture
 var floor_normal: ImageTexture
 var floor_rough: ImageTexture
 
@@ -54,6 +56,8 @@ var floor_rough: ImageTexture
 func _ready() -> void:
 	crystal_scene = load("res://assets/crystal.glb") as PackedScene
 	gate_scene = load("res://assets/gate.glb") as PackedScene
+	floor_albedo = _texture("floor_albedo.png")
+	floor_glow = _texture("floor_glow.png")
 	floor_normal = _texture("floor_normal.png")
 	floor_rough = _texture("floor_rough.png")
 	levels = _make_levels()
@@ -68,7 +72,7 @@ func _make_levels() -> Array:
 	return [
 		{
 			"name": "1  First Roll", "time": 60.0, "start": Vector3(0, 1, 1),
-			"floor": "floor_1.png",
+			"line": Color("1fd8ff"), "rim": Color("ff2d95"),
 			"boxes": [
 				[Vector3(0, -0.5, -2), Vector3(8, 1, 10)],
 				[Vector3(0, -0.5, -17), Vector3(5, 1, 20)],
@@ -80,7 +84,7 @@ func _make_levels() -> Array:
 		},
 		{
 			"name": "2  Switchback", "time": 75.0, "start": Vector3(0, 1, 0),
-			"floor": "floor_2.png",
+			"line": Color("ff7a1f"), "rim": Color("ffe14a"),
 			"boxes": [
 				[Vector3(0, -0.5, -6), Vector3(6, 1, 16)],
 				[Vector3(7, -0.5, -12), Vector3(14, 1, 4)],
@@ -94,7 +98,7 @@ func _make_levels() -> Array:
 		},
 		{
 			"name": "3  Updraft", "time": 90.0, "start": Vector3(0, 1, 0),
-			"floor": "floor_3.png",
+			"line": Color("a04dff"), "rim": Color("3dff9e"),
 			"boxes": [
 				[Vector3(0, -0.5, -3), Vector3(6, 1, 10)],
 				[Vector3(0, 0.81, -12.96), Vector3(5, 1, 10), Vector3(15, 0, 0)],
@@ -113,33 +117,46 @@ func _make_levels() -> Array:
 # ---------------------------------------------------------------- world
 
 func _build_world() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("2a5298")
-	sky_material.sky_horizon_color = Color("b9d4ee")
-	sky_material.ground_horizon_color = Color("b9d4ee")
-	sky_material.ground_bottom_color = Color("6c8fb8")
-	sky_material.sun_angle_max = 0.0
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = load("res://sky.gdshader") as Shader
 	var sky := Sky.new()
 	sky.sky_material = sky_material
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY      # reflections are baked once, not per frame
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("5a5fb0")
+	env.ambient_light_energy = 0.5
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_white = 6.0
-	env.ambient_light_energy = 0.7
-	env.tonemap_exposure = 0.6
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.75
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
 
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-55, 30, 0)
-	light.light_energy = 0.7
+	light.rotation_degrees = Vector3(-65, 25, 0)
+	light.light_color = Color("a9b4ff")
+	light.light_energy = 0.6
 	light.shadow_enabled = true
 	light.directional_shadow_max_distance = 60.0
 	add_child(light)
+
+	var abyss_material := ShaderMaterial.new()
+	abyss_material.shader = load("res://abyss.gdshader") as Shader
+	var abyss_mesh := PlaneMesh.new()
+	abyss_mesh.size = Vector2(500, 500)
+	abyss_mesh.material = abyss_material
+	var abyss := MeshInstance3D.new()
+	abyss.mesh = abyss_mesh
+	abyss.position = Vector3(0, -22, -20)
+	add_child(abyss)
 
 	camera = Camera3D.new()
 	camera.fov = 75.0
@@ -165,6 +182,10 @@ func _build_world() -> void:
 	var ball_material := StandardMaterial3D.new()
 	ball_material.albedo_texture = _texture("marble.png")
 	ball_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	ball_material.emission_enabled = true
+	ball_material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	ball_material.emission = Color.WHITE
+	ball_material.emission_texture = _texture("marble_glow.png")
 	ball_material.roughness = 0.15
 	ball_material.clearcoat_enabled = true
 	var ball_mesh := SphereMesh.new()
@@ -174,6 +195,11 @@ func _build_world() -> void:
 	var ball_visual := MeshInstance3D.new()
 	ball_visual.mesh = ball_mesh
 	ball.add_child(ball_visual)
+	var ball_light := OmniLight3D.new()     # the marble lights the floor around it
+	ball_light.light_color = Color("ff7ac0")
+	ball_light.light_energy = 1.2
+	ball_light.omni_range = 4.5
+	ball.add_child(ball_light)
 	add_child(ball)
 
 
@@ -187,13 +213,19 @@ func _texture(file: String) -> ImageTexture:
 
 
 ## "fixed" floors line their tiles up across the world; ramps and moving platforms carry their own.
-func _floor_material(albedo: ImageTexture, fixed: bool) -> StandardMaterial3D:
+func _floor_material(line_color: Color, fixed: bool) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
-	material.albedo_texture = albedo
+	material.albedo_texture = floor_albedo
+	material.emission_enabled = true
+	material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	material.emission = line_color
+	material.emission_texture = floor_glow
+	material.emission_energy_multiplier = 1.0
 	material.normal_enabled = true
 	material.normal_texture = floor_normal
 	material.roughness_texture = floor_rough
 	material.roughness = 1.0
+	material.metallic = 0.3
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	material.uv1_triplanar = true
 	material.uv1_world_triplanar = fixed
@@ -202,17 +234,27 @@ func _floor_material(albedo: ImageTexture, fixed: bool) -> StandardMaterial3D:
 	return material
 
 
-func _add_box(body: PhysicsBody3D, size: Vector3, material: Material) -> void:
+func _add_box(body: PhysicsBody3D, size: Vector3, material: Material, rim: Material) -> void:
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
 	body.add_child(collider)
+	_add_mesh(body, size, Vector3.ZERO, material)
+	# Light tubes along the top and bottom edges. They are only visual, so the marble rolls over them.
+	for y in [size.y * 0.5, -size.y * 0.5]:
+		for side in [-0.5, 0.5]:
+			_add_mesh(body, Vector3(size.x + 0.1, 0.1, 0.1), Vector3(0, y, size.z * side), rim)
+			_add_mesh(body, Vector3(0.1, 0.1, size.z + 0.1), Vector3(size.x * side, y, 0), rim)
+
+
+func _add_mesh(body: Node3D, size: Vector3, offset: Vector3, material: Material) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mesh.material = material
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
+	visual.position = offset
 	body.add_child(visual)
 
 
@@ -224,22 +266,24 @@ func _start_level(index: int) -> void:
 	add_child(level_root)
 	movers.clear()
 	var level: Dictionary = levels[level_index]
-	var albedo := _texture(level["floor"])
-	var material := _floor_material(albedo, true)
-	var loose_material := _floor_material(albedo, false)
+	var material := _floor_material(level["line"], true)
+	var loose_material := _floor_material(level["line"], false)
+	var rim := StandardMaterial3D.new()
+	rim.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rim.albedo_color = level["rim"]
 
 	for entry in level["boxes"]:
 		var body := StaticBody3D.new()
 		body.position = entry[0]
 		if entry.size() > 2:
 			body.rotation_degrees = entry[2]
-		_add_box(body, entry[1], loose_material if entry.size() > 2 else material)
+		_add_box(body, entry[1], loose_material if entry.size() > 2 else material, rim)
 		level_root.add_child(body)
 
 	for entry in level["movers"]:
 		var mover := AnimatableBody3D.new()
 		mover.position = entry["a"]
-		_add_box(mover, entry["size"], loose_material)
+		_add_box(mover, entry["size"], loose_material, rim)
 		level_root.add_child(mover)
 		movers.append({"body": mover, "a": entry["a"], "b": entry["b"], "period": entry["period"]})
 
@@ -332,8 +376,8 @@ func _hud_label(layer: CanvasLayer, alignment: HorizontalAlignment, font_size: i
 	label.horizontal_alignment = alignment
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	label.add_theme_constant_override("outline_size", 10)
+	label.add_theme_color_override("font_outline_color", Color("d0208a"))
+	label.add_theme_constant_override("outline_size", 8)
 	layer.add_child(label)
 	return label
 

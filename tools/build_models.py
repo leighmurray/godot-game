@@ -38,22 +38,31 @@ def export(name):
 
 
 def build_crystal():
-    """A faceted gem: a six-sided double pyramid, centred on the origin."""
+    """A dark faceted gem with glowing edges, centred on the origin."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=6, ring_count=2, radius=0.35)
-    gem = bpy.context.object
-    gem.scale = (1, 1, 1.6)
-    shade(gem, material("Crystal", (0.15, 0.85, 0.95), metallic=0.4, roughness=0.08, glow=0.6), smooth=False)
+    body = material("CrystalBody", (0.35, 0.3, 0.02), metallic=0.6, roughness=0.1, glow=0.35)
+    edges = material("CrystalEdges", (1.0, 0.9, 0.25), glow=1.0)
+    for mat, wire in ((body, False), (edges, True)):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=6, ring_count=3, radius=0.36)
+        gem = bpy.context.object
+        gem.scale = (1, 1, 1.5)
+        bpy.ops.object.transform_apply(scale=True)
+        if wire:
+            mod = gem.modifiers.new("Edges", "WIREFRAME")
+            mod.thickness = 0.045
+            mod.offset = 0.0
+        shade(gem, mat, smooth=False)
     export("crystal.glb")
 
 
 def build_gate():
-    """The finish gate: an upright ring to roll through, standing on the origin."""
+    """The finish gate: two glowing rings to roll through, standing on the origin."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    gold = material("Gate", (1.0, 0.72, 0.2), metallic=1.0, roughness=0.25, glow=0.25)
-    bpy.ops.mesh.primitive_torus_add(major_radius=1.7, minor_radius=0.16, major_segments=48, minor_segments=12,
-                                     location=(0, 0, 1.55), rotation=(math.pi / 2, 0, 0))
-    shade(bpy.context.object, gold, smooth=True)
+    for name, rgb, major, minor in (("GateOuter", (0.1, 1.0, 0.85), 1.75, 0.09),
+                                    ("GateInner", (1.0, 1.0, 1.0), 1.52, 0.04)):
+        bpy.ops.mesh.primitive_torus_add(major_radius=major, minor_radius=minor, major_segments=64,
+                                         minor_segments=10, location=(0, 0, 1.6), rotation=(math.pi / 2, 0, 0))
+        shade(bpy.context.object, material(name, rgb, glow=1.0), smooth=True)
     export("gate.glb")
 
 
