@@ -38,10 +38,10 @@ def export(name):
 
 
 def build_crystal():
-    """A dark faceted gem with glowing edges, centred on the origin."""
+    """A glowing amber gem with bright edges, centred on the origin."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    body = material("CrystalBody", (0.35, 0.3, 0.02), metallic=0.6, roughness=0.1, glow=0.35)
-    edges = material("CrystalEdges", (1.0, 0.9, 0.25), glow=1.0)
+    body = material("CrystalBody", (1.0, 0.5, 0.02), roughness=0.15, glow=0.75)
+    edges = material("CrystalEdges", (1.0, 0.95, 0.55), glow=1.0)
     for mat, wire in ((body, False), (edges, True)):
         bpy.ops.mesh.primitive_uv_sphere_add(segments=6, ring_count=3, radius=0.36)
         gem = bpy.context.object

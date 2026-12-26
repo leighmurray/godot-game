@@ -131,10 +131,11 @@ func _build_world() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.glow_enabled = true
-	env.glow_intensity = 0.9
+	env.glow_intensity = 0.8
 	env.glow_strength = 1.0
 	env.glow_bloom = 0.05
-	env.glow_hdr_threshold = 0.75
+	env.glow_hdr_threshold = 0.55
+	env.glow_hdr_scale = 0.45
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	var world := WorldEnvironment.new()
 	world.environment = env
@@ -234,18 +235,47 @@ func _floor_material(line_color: Color, fixed: bool) -> StandardMaterial3D:
 	return material
 
 
-func _add_box(body: PhysicsBody3D, size: Vector3, material: Material, rim: Material) -> void:
+func _add_box(body: PhysicsBody3D, size: Vector3, material: Material) -> void:
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
 	body.add_child(collider)
 	_add_mesh(body, size, Vector3.ZERO, material)
-	# Light tubes along the top and bottom edges. They are only visual, so the marble rolls over them.
-	for y in [size.y * 0.5, -size.y * 0.5]:
+
+
+## Light tubes along the top and bottom edges. They are only visual, so the marble rolls over them.
+## Parts of an edge that open onto a neighbouring floor are left out, so joined floors look like one.
+func _add_rims(body: Node3D, size: Vector3, rim: Material, neighbours: Array) -> void:
+	for along_x in [true, false]:
+		var length: float = size.x if along_x else size.z
+		var depth: float = size.z if along_x else size.x
 		for side in [-0.5, 0.5]:
-			_add_mesh(body, Vector3(size.x + 0.1, 0.1, 0.1), Vector3(0, y, size.z * side), rim)
-			_add_mesh(body, Vector3(0.1, 0.1, size.z + 0.1), Vector3(size.x * side, y, 0), rim)
+			var run_start := 0.0
+			var steps := roundi(length * 2.0)          # checked every half unit
+			var piece := length / steps
+			for i in steps + 1:
+				var closed := i == steps
+				if not closed:
+					var along: float = -length * 0.5 + (i + 0.5) * piece
+					var out: float = depth * side + signf(side) * 0.05
+					var probe := body.position + (Vector3(along, 0, out) if along_x else Vector3(out, 0, along))
+					for other in neighbours:
+						var gap: Vector3 = (probe - other[0]).abs()
+						var half: Vector3 = other[1] * 0.5
+						if gap.x < half.x and gap.z < half.z and gap.y < 0.01:
+							closed = true
+							break
+				if closed:
+					var span := i * piece - run_start
+					if span > 0.01:
+						var mid := -length * 0.5 + run_start + span * 0.5
+						for y in [size.y * 0.5, -size.y * 0.5]:
+							if along_x:
+								_add_mesh(body, Vector3(span + 0.1, 0.1, 0.1), Vector3(mid, y, depth * side), rim)
+							else:
+								_add_mesh(body, Vector3(0.1, 0.1, span + 0.1), Vector3(depth * side, y, mid), rim)
+					run_start = (i + 1) * piece
 
 
 func _add_mesh(body: Node3D, size: Vector3, offset: Vector3, material: Material) -> void:
@@ -272,18 +302,21 @@ func _start_level(index: int) -> void:
 	rim.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rim.albedo_color = level["rim"]
 
+	var flat_boxes: Array = level["boxes"].filter(func(entry: Array) -> bool: return entry.size() == 2)
 	for entry in level["boxes"]:
 		var body := StaticBody3D.new()
 		body.position = entry[0]
 		if entry.size() > 2:
 			body.rotation_degrees = entry[2]
-		_add_box(body, entry[1], loose_material if entry.size() > 2 else material, rim)
+		_add_box(body, entry[1], loose_material if entry.size() > 2 else material)
+		_add_rims(body, entry[1], rim, flat_boxes if entry.size() == 2 else [])
 		level_root.add_child(body)
 
 	for entry in level["movers"]:
 		var mover := AnimatableBody3D.new()
 		mover.position = entry["a"]
-		_add_box(mover, entry["size"], loose_material, rim)
+		_add_box(mover, entry["size"], loose_material)
+		_add_rims(mover, entry["size"], rim, [])
 		level_root.add_child(mover)
 		movers.append({"body": mover, "a": entry["a"], "b": entry["b"], "period": entry["period"]})
 

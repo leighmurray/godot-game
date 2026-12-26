@@ -16,7 +16,7 @@ void sky() {
 		vec3 p = EYEDIR * 70.0;
 		vec3 cell = floor(p);
 		float r = hash(cell);
-		if (r > 0.965) {
+		if (r > 0.90) {
 			float d = length(fract(p) - 0.5);
 			float twinkle = 0.65 + 0.35 * sin(TIME * 2.0 + r * 900.0);
 			col += mix(vec3(0.6, 0.8, 1.0), vec3(1.0, 0.7, 0.95), fract(r * 91.0)) * smoothstep(0.22, 0.0, d) * twinkle * smoothstep(0.02, 0.2, h);
