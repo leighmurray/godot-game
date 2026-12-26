@@ -45,10 +45,10 @@ func _physics_process(_delta: float) -> bool:
 		else:
 			if last_state == "fell":
 				falls += 1
-				print("fell on course %d at step %d" % [game.level_index + 1, step])
+				print("fell on course %d at step %d, x %.1f z %.1f, clock %.1f" % [game.level_index + 1, step, game.ball.global_position.x, game.ball.global_position.z, game.clock])
 		step = 0
 		boarded = false
-	if frames > MAX_FRAMES:
+	if frames > MAX_FRAMES or falls > 8:
 		print("AUTOPILOT FAIL: stuck on course %d, step %d, ball %s" % [game.level_index + 1, step, game.ball.global_position])
 		quit(1)
 		return true
@@ -71,7 +71,7 @@ func _steer() -> void:
 		var angle: float = game.clock * TAU / mover["period"]
 		var velocity: Vector2 = travel * 0.5 * TAU / mover["period"] * sin(angle)
 		var phase := 0.5 - 0.5 * cos(angle)
-		if not boarded and phase < 0.14 and sin(angle) >= 0.0:
+		if not boarded and phase < 0.06 and sin(angle) < 0.1 and p.distance_to(route[step]["wait"]) < 0.5:
 			boarded = true
 		if boarded:
 			target = at
