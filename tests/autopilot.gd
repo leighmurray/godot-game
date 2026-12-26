@@ -69,7 +69,7 @@ func _steer() -> void:
 		var at := Vector2(mover["body"].position.x, mover["body"].position.z)
 		var travel := Vector2(mover["b"].x - mover["a"].x, mover["b"].z - mover["a"].z)
 		var angle: float = game.clock * TAU / mover["period"]
-		var velocity := travel * 0.5 * TAU / mover["period"] * sin(angle)
+		var velocity: Vector2 = travel * 0.5 * TAU / mover["period"] * sin(angle)
 		var phase := 0.5 - 0.5 * cos(angle)
 		if not boarded and phase < 0.14 and sin(angle) >= 0.0:
 			boarded = true

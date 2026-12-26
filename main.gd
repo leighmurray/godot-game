@@ -493,7 +493,7 @@ func _on_ball_hit(body: Node) -> void:
 		velocity -= away * velocity.dot(away)
 		ball.linear_velocity = velocity + away * BUMPER_KICK
 		sounds["bumper"].play()
-		var tween := create_tween()
+		var tween := body.create_tween()
 		tween.tween_property(body.get_child(1), "scale", Vector3(1.25, 1.1, 1.25), 0.05)
 		tween.tween_property(body.get_child(1), "scale", Vector3.ONE, 0.25)
 
