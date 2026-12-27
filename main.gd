@@ -568,7 +568,8 @@ func landing_spot() -> Vector3:
 		at += velocity * STEP
 		if at.y < target.position.y + BALL_RADIUS:
 			break
-	at += Vector3(velocity.x, 0, velocity.z) / TARGET_GRIP
+	# On touching down, two sevenths of the speed goes into making the ball spin.
+	at += Vector3(velocity.x, 0, velocity.z) * (5.0 / 7.0) / TARGET_GRIP
 	at.y = target.position.y + 0.3
 	return at
 

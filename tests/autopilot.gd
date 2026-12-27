@@ -25,8 +25,6 @@ var looks: Array = []
 var thumb := Vector2.ZERO
 var promised := Vector3.ZERO
 var marker_error := 0.0
-var touch_spot := Vector3.ZERO
-var touch_speed := Vector3.ZERO
 
 
 func _initialize() -> void:
@@ -249,7 +247,7 @@ func _comet() -> void:
 		print("comet turn: marker was off by at most %.1f" % marker_error)
 		if turns[0].min() < 25 or turns[1].count(0) > 1:
 			_problem("the Comet Drop target is too hard to reach")
-		if marker_error > 2.0:
+		if marker_error > 1.0:
 			_problem("the Comet Drop marker is wrong")
 		phase = "endless"
 		game.hud.chosen.emit("title", 0)
@@ -257,9 +255,6 @@ func _comet() -> void:
 		return
 	if game.state == "finished" and last_state == "play":
 		last_state = "finished"
-		var slid: Vector3 = game.ball.global_position - touch_spot
-		if game.ball.global_position.distance_to(promised) > 1.2:
-			print("comet turn odd: touched %s at speed %s, slid %s, marker %s, target %s, timer %.2f" % [touch_spot, touch_speed, slid, promised, game.target.position, game.state_timer])
 		marker_error = maxf(marker_error, game.ball.global_position.distance_to(promised))
 	if game.state != "play":
 		return
@@ -269,9 +264,8 @@ func _comet() -> void:
 		game.touch_id = 0
 		var spot: Vector3 = game.landing_spot()
 		var off: Vector3 = game.target.position - spot
-		promised = spot
-		touch_spot = game.ball.global_position
-		touch_speed = game.ball.linear_velocity
+		if game.ball.linear_velocity.y < 0.0:          # not the frame in which it has already bounced
+			promised = spot
 		if careful:
 			game.stick = Vector2(off.x, off.z).limit_length(4.0) / 4.0
 		else:
