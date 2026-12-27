@@ -6,6 +6,7 @@ extends Node3D
 const Data := preload("res://level_data.gd")
 const Builder := preload("res://builder.gd")
 const Hud := preload("res://hud.gd")
+const Ball := preload("res://ball.gd")
 
 const BALL_RADIUS := 0.5
 const GRAVITY := 30.0
@@ -33,7 +34,7 @@ var start_pos: Vector3 = Vector3.ZERO
 var level_root: Node3D
 var builder: Builder
 var hud: Hud
-var ball: RigidBody3D
+var ball: Ball
 var robot: Node3D
 var robot_parts: Dictionary = {}
 var stride: float = 0.0
@@ -48,6 +49,8 @@ var stick: Vector2 = Vector2.ZERO   # raw input, each axis -1..1
 var tilt: Vector2 = Vector2.ZERO    # smoothed
 var touch_id: int = -1
 var touch_origin: Vector2 = Vector2.ZERO
+var touch_at: Vector2 = Vector2.ZERO
+var keys_held: bool = false         # keys still down from before a respawn are ignored
 
 # Endless mode
 var pieces: Array = []              # built sections: {x, near, far, width, kind, nodes}
@@ -196,21 +199,26 @@ func _load_level(level: Dictionary, world: int) -> void:
 	touch_id = -1
 	stick = Vector2.ZERO
 	_respawn()
-	camera.global_position = start_pos + CAMERA_OFFSET
 	_set_state("play", "")
 
 
 func _respawn() -> void:
-	ball.linear_velocity = Vector3.ZERO
-	ball.angular_velocity = Vector3.ZERO
-	ball.global_position = start_pos
+	ball.place_at(start_pos)
 	robot.rotation.y = 0.0
+	builder.restore_crumbles()
+	camera.global_position = start_pos + CAMERA_OFFSET
+	# Start level: a thumb that is still down steers from where it is now.
 	tilt = Vector2.ZERO
+	stick = Vector2.ZERO
+	touch_origin = touch_at
+	keys_held = true
+	if touch_id != -1:
+		hud.set_stick(true, touch_origin, stick)
 
 
 func _set_state(new_state: String, message: String) -> void:
 	state = new_state
-	ball.linear_damp = 3.0 if new_state == "finished" else 0.05
+	ball.linear_damp = 3.0 if new_state in ["finished", "over"] else 0.05
 	state_timer = 0.0
 	hud.message_label.text = message
 
@@ -280,7 +288,7 @@ func _show_endless_result() -> void:
 # ---------------------------------------------------------------- things the ball touches
 
 func _on_gem_touched(gem: Area3D, body: Node3D) -> void:
-	if body != ball or state != "play" or mode == "title" or gem.is_queued_for_deletion():
+	if body != ball or ball.placing or state != "play" or mode == "title" or gem.is_queued_for_deletion():
 		return
 	gems_got += 1
 	sounds["pickup"].pitch_scale = 1.0 + 0.06 * (gems_got % 12)
@@ -291,20 +299,20 @@ func _on_gem_touched(gem: Area3D, body: Node3D) -> void:
 
 
 func _on_goal_touched(body: Node3D) -> void:
-	if body == ball and state == "play" and mode == "course":
+	if body == ball and not ball.placing and state == "play" and mode == "course":
 		sounds["goal"].play()
 		_set_state("finished", "Goal!")
 
 
 func _on_pad_touched(body: Node3D, velocity: Vector3, is_jump: bool) -> void:
-	if body != ball or state != "play":
+	if body != ball or ball.placing or state != "play":
 		return
 	ball.linear_velocity = velocity
 	sounds["jump" if is_jump else "boost"].play()
 
 
 func _on_ball_hit(body: Node) -> void:
-	if state != "play":
+	if state != "play" or ball.placing:
 		return
 	if body.is_in_group("bumpers"):
 		var away: Vector3 = ball.global_position - (body as Node3D).global_position
@@ -484,7 +492,7 @@ func _build_world() -> void:
 	add_child(camera)
 
 	# The ball: clear glass with glowing seams, so you can see it roll.
-	ball = RigidBody3D.new()
+	ball = Ball.new()
 	ball.gravity_scale = 0.0          # gravity is applied by hand so it can be tilted
 	ball.continuous_cd = true
 	ball.can_sleep = false
@@ -581,6 +589,7 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and touch_id == -1 and not hud.blocks(event.position):
 			touch_id = event.index
 			touch_origin = event.position
+			touch_at = event.position
 			stick = Vector2.ZERO
 			hud.set_stick(true, touch_origin, stick)
 		elif not event.pressed and event.index == touch_id:
@@ -588,6 +597,7 @@ func _input(event: InputEvent) -> void:
 			stick = Vector2.ZERO
 			hud.set_stick(false, touch_origin, stick)
 	elif event is InputEventScreenDrag and event.index == touch_id:
+		touch_at = event.position
 		stick = ((event.position - touch_origin) / STICK_RADIUS).limit_length(1.0)
 		hud.set_stick(true, touch_origin, stick)
 
@@ -596,7 +606,9 @@ func _read_keys() -> Vector2:
 	var keys := Vector2.ZERO
 	keys.x = float(Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A))
 	keys.y = float(Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W))
-	return keys.limit_length(1.0)
+	if keys == Vector2.ZERO:
+		keys_held = false
+	return Vector2.ZERO if keys_held else keys.limit_length(1.0)
 
 
 # ---------------------------------------------------------------- simulation
@@ -610,9 +622,9 @@ func _physics_process(delta: float) -> void:
 	tilt = tilt.lerp(wanted, clampf(delta * 8.0, 0.0, 1.0))
 	# Screen right is world +X; screen up is world -Z (away from the camera).
 	var pull := Vector3(tilt.x * TILT_STRENGTH, -1.0, tilt.y * TILT_STRENGTH)
-	if state != "finished":           # after the gate the ball floats to a stop
+	if state != "finished" and state != "over":   # the ball floats to a stop behind the result screen
 		ball.apply_central_force(pull * GRAVITY * ball.mass)
-	if mode == "endless" and state == "play":
+	if mode == "endless" and state == "play" and not ball.placing:
 		_update_endless(delta)
 
 
@@ -631,6 +643,8 @@ func _process(delta: float) -> void:
 
 
 func _update_rules(delta: float) -> void:
+	if ball.placing:
+		return
 	if state == "play":
 		if mode != "endless":
 			time_left = maxf(time_left - delta, 0.0)

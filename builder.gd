@@ -111,6 +111,7 @@ func crumble(body: StaticBody3D) -> bool:
 	body.set_meta("busy", true)
 	var home: Vector3 = body.get_meta("home")
 	var tween := body.create_tween()
+	body.set_meta("tween", tween)
 	for i in 6:                                        # 1.3 s of warning
 		tween.tween_property(body, "position", home + Vector3(0, -0.03 * (i % 2), 0), 1.3 / 6.0)
 	tween.tween_property(body, "position", home + Vector3(0, -30, 0), 1.1).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
@@ -119,6 +120,15 @@ func crumble(body: StaticBody3D) -> bool:
 		body.position = home
 		body.remove_meta("busy"))
 	return true
+
+
+## Puts every fallen or shaking tile back.
+func restore_crumbles() -> void:
+	for body in root.get_tree().get_nodes_in_group("crumbles"):
+		if body.has_meta("busy"):
+			(body.get_meta("tween") as Tween).kill()
+			body.position = body.get_meta("home")
+			body.remove_meta("busy")
 
 
 func add_bumper(point: Vector3) -> StaticBody3D:

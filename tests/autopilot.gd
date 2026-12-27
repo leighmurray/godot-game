@@ -1,5 +1,7 @@
 extends SceneTree
 ## Plays every course with the same stick input a player has, and fails if one can't be cleared.
+## Between courses it waits on the result screen and then presses the real "next" action, and it falls
+## off once on purpose with a finger held down, to check that every start is a clean one.
 ## Then plays a round of Gem Rush and a stretch of Endless.
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tests/autopilot.gd
 
@@ -31,11 +33,48 @@ var frames: int = 0
 var falls: int = 0
 var last_state: String = "play"
 var cleared: Array = []
+var waiting: int = 0           # frames spent on the result screen
+var settling: int = 0          # frames left in which the ball must rest at the start
+var fall_test: String = "todo"
 
 
 func _initialize() -> void:
 	game = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(game)
+
+
+## Menu presses arrive outside the physics step in the real game, so they do here too.
+func _process(_delta: float) -> bool:
+	if game.mode == "course" and game.state == "over":
+		waiting += 1
+		if waiting == 180:
+			game.hud.chosen.emit("rush" if game.level_index == ROUTES.size() - 1 else "next", 0)
+			waiting = 0
+			settling = 45
+	return false
+
+
+func _finger(kind: String, at: Vector2) -> void:
+	var event: InputEvent
+	if kind == "drag":
+		event = InputEventScreenDrag.new()
+	else:
+		event = InputEventScreenTouch.new()
+		event.pressed = kind == "down"
+	event.index = 0
+	event.position = at
+	game._input(event)
+
+
+## False (and quits) if the ball is not resting at the start of the course.
+func _settled() -> bool:
+	settling -= 1
+	var off: Vector3 = game.ball.global_position - game.start_pos
+	if game.state == "play" and Vector2(off.x, off.z).length() < 0.2 and absf(off.y) < 1.0:
+		return true
+	print("AUTOPILOT FAIL: bad start on course %d, state %s, ball %s" % [game.level_index + 1, game.state, game.ball.global_position])
+	quit(1)
+	return false
 
 
 func _physics_process(_delta: float) -> bool:
@@ -53,15 +92,29 @@ func _physics_process(_delta: float) -> bool:
 		return false
 	if game.mode == "endless":
 		return _endless()
+	if settling > 0:
+		last_state = "play"
+		return not _settled()
+	if fall_test != "done":
+		if fall_test == "todo":
+			_finger("down", Vector2(360, 900))
+			_finger("drag", Vector2(470, 900))
+			fall_test = "falling"
+		elif fall_test == "falling" and game.state == "fell":
+			fall_test = "fell"
+		elif fall_test == "fell" and game.state == "play" and not game.ball.placing:
+			settling = 45                                  # the finger is still down
+			fall_test = "back"
+		elif fall_test == "back":
+			_finger("up", Vector2(470, 900))
+			print("respawn with a finger held down: ok")
+			fall_test = "done"
+		return false
 	if game.state != last_state:
 		last_state = game.state
 		if last_state == "over":
 			cleared.append(game.level_index)
 			print("cleared course %d with %.1fs left, %d gems, %d falls so far" % [game.level_index + 1, game.time_left, game.gems_got, falls])
-			if game.level_index == ROUTES.size() - 1:
-				game.play_rush()
-			else:
-				game.play_course(game.level_index + 1)
 		elif last_state == "fell":
 			falls += 1
 			print("fell on course %d at step %d, %s, clock %.1f" % [game.level_index + 1, step, game.ball.global_position, game.clock])
