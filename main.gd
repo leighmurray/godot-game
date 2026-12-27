@@ -775,7 +775,7 @@ func _build_sounds() -> void:
 		add_child(player)
 		sounds[sound_name] = player
 	for tune in ["music", "music_fast"]:
-		sounds[tune].volume_db = -9.0
+		sounds[tune].volume_db = -13.0
 		sounds[tune].process_mode = Node.PROCESS_MODE_ALWAYS
 	sounds["click"].process_mode = Node.PROCESS_MODE_ALWAYS
 	sounds["roll"].volume_db = -80.0
