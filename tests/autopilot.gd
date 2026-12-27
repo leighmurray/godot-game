@@ -20,6 +20,7 @@ var shot_index := -1
 var shot_frames := 0
 var runs: Array = []
 var comet_games := 0
+var rushes := 0
 var turns: Array = [[], []]    # Comet Drop scores of the careful and the clumsy player
 var looks: Array = []
 var thumb := Vector2.ZERO
@@ -209,8 +210,12 @@ func _shots() -> void:
 func _rush() -> void:
 	if game.state == "over":
 		print("gem rush: %d gems" % game.gems_got)
-		if game.gems_got < 5:
+		rushes += 1
+		if game.gems_got < 10:
 			_problem("too few gems in Gem Rush")
+		if rushes < 5:                                 # gems land at random, so try a few rounds
+			game.play_rush()
+			return
 		phase = "comet"
 		last_state = "play"
 		game.hud.chosen.emit("players", 2)
@@ -222,7 +227,18 @@ func _rush() -> void:
 	for gem in get_nodes_in_group("gems"):
 		if p.distance_to(gem.position) < p.distance_to(nearest) or nearest.x == INF:
 			nearest = gem.position
-	_push(((nearest - p) * 2.0).limit_length(6.0))
+	# Steer round a bumper that stands in the way.
+	var way := nearest - p
+	way.y = 0.0
+	for post in game.Data.RUSH["posts"]:
+		var to := Vector3(post.x - p.x, 0, post.y - p.z)
+		var along := to.dot(way.normalized())
+		var beside := to - way.normalized() * along
+		if along > 0.0 and along < minf(way.length(), 5.0) and beside.length() < 1.7:
+			var out := -beside.normalized() if beside.length() > 0.05 else way.normalized().cross(Vector3.UP)
+			way = to + out * 2.4
+			break
+	_push((way * 2.0).limit_length(6.0))
 
 
 ## Player 1 steers carefully. Player 2 is clumsy: looks at the landing marker only twice a second, reacts
