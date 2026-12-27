@@ -42,6 +42,9 @@ var gem_label: Label
 var message_label: Label
 var speed_label: Label
 var pause_button: Button
+var retry_button: Button
+var gap_label: Label             # ahead of or behind the best run
+var _gap_left: float = 0.0
 var fps_label: Label
 var quality: Quality
 var version: String = FileAccess.get_file_as_string("res://version.txt").strip_edges()
@@ -70,6 +73,13 @@ func _ready() -> void:
 	pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	pause_button.position += Vector2(-154, 78)
 	play_box.add_child(pause_button)
+	retry_button = _button("Retry", "again", 0, PINK, Vector2(130, 60), 26)
+	retry_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	retry_button.position += Vector2(-154, 154)
+	retry_button.mouse_filter = Control.MOUSE_FILTER_IGNORE      # main.gd checks it, so that any finger can press it
+	play_box.add_child(retry_button)
+	gap_label = _readout(HORIZONTAL_ALIGNMENT_CENTER, 42)
+	gap_label.offset_top = 92.0
 	play_box.hide()
 	fps_label = _text("v" + version, 24, Color("5dff7a"))
 	fps_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -85,6 +95,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_frames += 1
 	_elapsed += delta
+	if _gap_left > 0.0 and not get_tree().paused:
+		_gap_left -= delta
+		if _gap_left <= 0.0:
+			gap_label.text = ""
 	_slowest = maxf(_slowest, delta)
 	if _elapsed >= 0.5:
 		fps_label.text = "v%s   %d fps   low %d   sharpness %d%%   screen %d Hz" % [version, roundi(_frames / _elapsed), roundi(1.0 / _slowest), roundi(quality.scale * 100.0), roundi(quality.screen_hz)]
@@ -95,12 +109,13 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- screens
 
-func show_play() -> void:
+func show_play(can_retry: bool) -> void:
 	_clear()
+	retry_button.visible = can_retry
 	play_box.show()
 
 
-func show_title(muted: bool, best_rush: int, best_endless: int, newer: String) -> void:
+func show_title(muted: bool, best_rush: int, best_endless: int, best_run: float, newer: String) -> void:
 	var box := _open(0.25)
 	on_title = true
 	box.add_child(_text("MARBLE DRIFT", 84, PINK))
@@ -108,7 +123,12 @@ func show_title(muted: bool, best_rush: int, best_endless: int, newer: String) -
 	box.add_child(_gap(350))
 	if newer != "":
 		box.add_child(_button("Update ready: load v" + newer, "update", 0, Color.WHITE, Vector2(560, 72), 30))
-	box.add_child(_button("Adventure", "select", 0, PINK))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	row.add_child(_button("Adventure", "select", 0, PINK, Vector2(272, 92), 36))
+	row.add_child(_button("Full run\n" + ("best " + clock_text(best_run) if best_run > 0.0 else "all %d courses" % Data.COURSES.size()), "run", 0, Color("b06bff"), Vector2(272, 92), 26))
+	box.add_child(row)
 	box.add_child(_button("Gem Rush" + ("   best %d" % best_rush if best_rush > 0 else ""), "rush", 0, GOLD))
 	box.add_child(_button("Endless" + ("   best %d m" % best_endless if best_endless > 0 else ""), "endless", 0, CYAN))
 	box.add_child(_button("Party: pass the phone", "party", 0, Color("5dff7a")))
@@ -202,13 +222,14 @@ func show_turn(title: String, scores: Array, next: int, hint: String) -> void:
 	box.add_child(_button("Menu", "title", 0, Color("8a8fd0")))
 
 
-func show_pause(muted: bool, can_restart: bool) -> void:
+func show_pause(muted: bool, can_restart: bool, ghost: bool, in_run: bool) -> void:
 	var box := _open(0.6)
 	box.add_child(_text("Paused", 64, Color.WHITE))
 	box.add_child(_gap(30))
 	box.add_child(_button("Resume", "resume", 0, PINK))
 	if can_restart:
-		box.add_child(_button("Restart", "retry", 0, CYAN))
+		box.add_child(_button("Restart full run" if in_run else "Restart", "retry", 0, CYAN))
+	box.add_child(_button("Ghost: on" if ghost else "Ghost: off", "ghost", 0, Color("8a8fd0")))
 	box.add_child(_button("Sound: off" if muted else "Sound: on", "mute", 0, Color("8a8fd0")))
 	box.add_child(_button("Speed test", "speed", 0, Color("8a8fd0")))
 	box.add_child(_button("Menu", "title", 0, Color("8a8fd0")))
@@ -230,9 +251,41 @@ func show_speed(lines: Array) -> void:
 	box.add_child(_button("Back", "back_to_pause", 0, PINK))
 
 
+## Hundredths of a second, with minutes when there are any.
+static func clock_text(seconds: float) -> String:
+	var hundredths := int(seconds * 100.0 + 0.01)
+	if hundredths < 6000:
+		return "%d.%02d" % [hundredths / 100, hundredths % 100]
+	return "%d:%02d.%02d" % [hundredths / 6000, hundredths / 100 % 60, hundredths % 100]
+
+
+static func gap_text(gap: float) -> String:
+	return ("+" if gap >= 0.0 else "-") + clock_text(absf(gap))
+
+
+## Shows for a moment how far ahead (green) or behind (red) the player is.
+func show_gap(gap: float) -> void:
+	_say(gap_text(gap), Color("5dff7a") if gap < 0.0 else Color("ff4d5e"), 2.0)
+
+
+func show_hurry(seconds: int) -> void:
+	_say("%d left" % seconds, GOLD, 0.3)
+
+
+func _say(text: String, color: Color, seconds: float) -> void:
+	gap_label.text = text
+	gap_label.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.25))
+	gap_label.add_theme_color_override("font_outline_color", color.darkened(0.7))
+	_gap_left = seconds
+
+
+func over_button(button: Button, point: Vector2) -> bool:
+	return screen == null and play_box.visible and button.visible and button.get_global_rect().grow(12.0).has_point(point)
+
+
 ## True when a touch here belongs to a menu or the pause button, not to the tilt stick.
 func blocks(point: Vector2) -> bool:
-	return screen != null or not play_box.visible or pause_button.get_global_rect().grow(12.0).has_point(point)
+	return screen != null or not play_box.visible or over_button(pause_button, point) or over_button(retry_button, point)
 
 
 func set_stick(active: bool, origin: Vector2, knob: Vector2) -> void:

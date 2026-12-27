@@ -8,6 +8,7 @@ const Builder := preload("res://builder.gd")
 const Hud := preload("res://hud.gd")
 const Ball := preload("res://ball.gd")
 const Jukebox := preload("res://jukebox.gd")
+const Ghost := preload("res://ghost.gd")
 
 const BALL_RADIUS := 0.5
 const GRAVITY := 30.0
@@ -34,7 +35,8 @@ const TARGET_RINGS := [[13.0, Color("35e8ff"), 10], [9.0, Color("5dff7a"), 25], 
 var mode: String = "title"      # title, course, rush, endless, comet
 var state: String = "play"      # play, fell, finished, timeout
 var state_timer: float = 0.0
-var clock: float = 0.0
+var clock: float = 0.0           # moves with the physics, so times are the same on slow and fast phones
+var took: float = 0.0            # the clock when the try ended
 var level_index: int = 0
 var time_left: float = 0.0
 var gems_total: int = 0
@@ -46,6 +48,7 @@ var level_root: Node3D
 var builder: Builder
 var hud: Hud
 var jukebox: Jukebox
+var ghost: Ghost
 var ball: Ball
 var robot: Node3D
 var robot_parts: Dictionary = {}
@@ -90,6 +93,11 @@ var wind: float = 0.0
 var landed: bool = false
 var comet_score: int = 0
 
+# Full run: all courses in a row on one clock
+var run: Dictionary = {}            # empty, or {time, falls, splits}; splits: the time at the end of each course
+var best_run: float = 0.0
+var best_run_splits: Array = []
+
 # Saved progress
 var stars: Array = []
 var best_times: Array = []
@@ -106,6 +114,8 @@ func _ready() -> void:
 	# for things physics moves (ball, sliding blocks, chasing wall); everything else moves every frame.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	rng.randomize()
+	ghost = Ghost.new()
+	add_child(ghost)
 	_load_progress()
 	builder = Builder.new()
 	builder.gem_touched.connect(_on_gem_touched)
@@ -159,14 +169,19 @@ func _on_menu(action: String, value: int) -> void:
 			hud.show_testing()
 			hud.show_speed(await hud.quality.speed_test(environment, abyss, level_root))
 		"back_to_pause":
-			hud.show_pause(muted, party.is_empty())
+			_show_pause()
 			get_tree().paused = true
 		"update":
 			_load_update()
 		"select":
 			hud.show_select(stars, unlocked if LOCK_COURSES else Data.COURSES.size())
 		"course":
+			run = {}
 			play_course(value)
+		"run":
+			play_run()
+		"again":
+			_retry()
 		"next":
 			play_course(level_index + 1)
 		"rush":
@@ -195,21 +210,30 @@ func _on_menu(action: String, value: int) -> void:
 			match mode:
 				"rush": play_rush()
 				"endless": play_endless()
-				_: play_course(level_index)
+				_:
+					if run.is_empty():
+						play_course(level_index)
+					else:
+						play_run()
 		"pause":
 			if state == "play" or state == "fell":
-				hud.show_pause(muted, party.is_empty())
+				_show_pause()
 				get_tree().paused = true
 		"resume":
-			hud.show_play()
+			_show_play()
+		"ghost":
+			ghost.shown = not ghost.shown
+			_save_progress()
+			_show_pause()
+			get_tree().paused = true
 		"mute":
 			muted = not muted
 			AudioServer.set_bus_mute(0, muted)
 			_save_progress()
 			if mode == "title":
-				hud.show_title(muted, best_rush, best_endless, newer)
+				hud.show_title(muted, best_rush, best_endless, best_run, newer)
 			else:
-				hud.show_pause(muted, party.is_empty())
+				_show_pause()
 				get_tree().paused = true
 
 
@@ -218,8 +242,34 @@ func show_title() -> void:
 	_load_level(Data.COURSES[0], 0)
 	mode = "title"
 	party = {}
+	run = {}
+	ghost.close()
 	jukebox.play("music")
-	hud.show_title(muted, best_rush, best_endless, newer)
+	hud.show_title(muted, best_rush, best_endless, best_run, newer)
+
+
+func _show_play() -> void:
+	hud.show_play(mode != "comet" and party.is_empty())
+
+
+func _show_pause() -> void:
+	hud.show_pause(muted, party.is_empty(), ghost.shown, not run.is_empty())
+
+
+## The Retry button: back to the start at once, without any menu.
+func _retry() -> void:
+	if state not in ["play", "fell"] or mode in ["title", "comet"] or not party.is_empty():
+		return
+	match mode:
+		"rush": play_rush()
+		"endless": play_endless()
+		_: _restart_course()
+
+
+## All courses back to back. The clock runs through falls and retries, but not between courses.
+func play_run() -> void:
+	run = {"time": 0.0, "falls": 0, "splits": []}
+	play_course(0)
 
 
 func play_course(index: int) -> void:
@@ -228,13 +278,16 @@ func play_course(index: int) -> void:
 	var world := level_index / Data.PER_WORLD
 	_load_level(level, world)
 	mode = "course"
+	ghost.open(level_index, level)
 	time_left = level["time"]
 	hud.title_label.text = "%d  %s" % [level_index + 1, level["name"]]
 	jukebox.play("%02d" % (level_index + 1))
-	hud.show_play()
+	_show_play()
 
 
 func play_rush() -> void:
+	run = {}
+	ghost.close()
 	_load_level(Data.RUSH, 1)
 	mode = "rush"
 	time_left = RUSH_TIME
@@ -242,10 +295,12 @@ func play_rush() -> void:
 		_drop_rush_gem()
 	hud.title_label.text = "Gem Rush"
 	jukebox.play("music_fast")
-	hud.show_play()
+	_show_play()
 
 
 func play_endless() -> void:
+	run = {}
+	ghost.close()
 	_load_level({"line": Color("ff5b2e"), "rim": Color("35e8ff"), "gems": [], "track": [{"len": 22.0, "width": 7.0}]}, 2)
 	mode = "endless"
 	pieces.clear()
@@ -266,11 +321,13 @@ func play_endless() -> void:
 	level_root.add_child(wall)
 	hud.title_label.text = "Endless"
 	jukebox.play("music_fast")
-	hud.show_play()
+	_show_play()
 
 
 ## Party event: down the ramp, off the lip, and glide to a floating target.
 func play_comet() -> void:
+	run = {}
+	ghost.close()
 	_load_level(Data.COMET, 0)
 	mode = "comet"
 	landed = false
@@ -296,7 +353,7 @@ func play_comet() -> void:
 		builder.add_gem(lip.lerp(spot, t) + Vector3(luck.randf_range(-4.0, 4.0), 11.0 * (1.0 - pow(2.0 * t - 0.9, 2)), 0))
 	hud.title_label.text = "Player %d" % (int(party.get("turn", 0)) + 1)
 	jukebox.play("music_fast")
-	hud.show_play()
+	_show_play()
 
 
 func _party_hint() -> String:
@@ -372,6 +429,7 @@ func _respawn() -> void:
 ## A fall on a course starts it again from scratch, at once.
 func _restart_course() -> void:
 	clock = 0.0
+	ghost.restart()
 	gems_got = 0
 	time_left = Data.COURSES[level_index]["time"]
 	for gem in get_tree().get_nodes_in_group("gems"):
@@ -389,6 +447,7 @@ func _find_place() -> void:
 
 func _set_state(new_state: String, message: String) -> void:
 	state = new_state
+	took = clock
 	ball.angular_damp = 0.4
 	ball.linear_damp = 3.0 if new_state in ["finished", "over"] else 0.05
 	state_timer = 0.0
@@ -407,6 +466,9 @@ func _load_progress() -> void:
 	best_rush = int(file.get_value("game", "rush_v2", 0))
 	best_endless = int(file.get_value("game", "endless_v2", 0))
 	muted = bool(file.get_value("game", "muted", false))
+	ghost.shown = bool(file.get_value("game", "ghost", true))
+	best_run = float(file.get_value("run", "time", 0.0))
+	best_run_splits = file.get_value("run", "splits", [])
 
 
 func _save_progress() -> void:
@@ -418,16 +480,21 @@ func _save_progress() -> void:
 	file.set_value("game", "rush_v2", best_rush)
 	file.set_value("game", "endless_v2", best_endless)
 	file.set_value("game", "muted", muted)
+	file.set_value("game", "ghost", ghost.shown)
+	file.set_value("run", "time", best_run)
+	file.set_value("run", "splits", best_run_splits)
 	file.save(SAVE_PATH)
 
 
-func _show_course_result() -> void:
+## Saves the time, stars and ghost of the course just cleared, and returns what the result screen says.
+func _keep_course_result() -> Dictionary:
 	var level: Dictionary = Data.COURSES[level_index]
-	var took: float = level["time"] - time_left
 	var all_gems := gems_got == gems_total
 	var fast: bool = took <= level["par"]
 	var earned := 1 + int(all_gems) + int(fast)
-	var record: bool = best_times[level_index] == 0.0 or took < best_times[level_index]
+	var before: float = best_times[level_index]
+	var record: bool = before == 0.0 or took < before
+	ghost.finish(took, ball.global_position)
 	if record:
 		best_times[level_index] = took
 	stars[level_index] = maxi(stars[level_index], earned)
@@ -435,11 +502,38 @@ func _show_course_result() -> void:
 	if has_next:
 		unlocked = maxi(unlocked, level_index + 1)
 	_save_progress()
-	hud.show_result("Course clear!" if has_next else "You beat them all!", [
-		"Time %.1f s%s" % [took, "   new best!" if record else "   best %.1f s" % best_times[level_index]],
+	var note := "   first time!"
+	if before > 0.0:
+		note = "   new best! %s" % Hud.gap_text(took - before) if record else "   best %s" % Hud.clock_text(before)
+	return {"stars": earned, "has_next": has_next, "lines": [
+		"Time %s%s" % [Hud.clock_text(took), note],
 		"Gems %d of %d%s" % [gems_got, gems_total, "   star!" if all_gems else ""],
 		"Beat %.0f s%s" % [level["par"], "   star!" if fast else " for a star"],
-	], earned, has_next)
+	]}
+
+
+func _show_course_result() -> void:
+	var result := _keep_course_result()
+	hud.show_result("Course clear!" if result["has_next"] else "You beat them all!", result["lines"], result["stars"], result["has_next"])
+
+
+## On to the next course of a full run, or its result after the last one.
+func _advance_run() -> void:
+	_keep_course_result()
+	if level_index + 1 < Data.COURSES.size():
+		play_course(level_index + 1)
+		return
+	_set_state("over", "")
+	var total: float = run["time"]
+	var record := best_run == 0.0 or total < best_run
+	var note := "First full run!"
+	if best_run > 0.0:
+		note = "New best! %s" % Hud.gap_text(total - best_run) if record else "Best %s" % Hud.clock_text(best_run)
+	if record:
+		best_run = total
+		best_run_splits = run["splits"].duplicate()
+		_save_progress()
+	hud.show_result("Full run done!", ["Time %s" % Hud.clock_text(total), note, "%d falls" % run["falls"]], -1, false)
 
 
 func _show_rush_result() -> void:
@@ -480,6 +574,12 @@ func _on_goal_touched(body: Node3D) -> void:
 	if body == ball and not ball.placing and state == "play" and mode == "course":
 		sounds["goal"].play()
 		_set_state("finished", "Goal!")
+		if ghost.time > 0.0:
+			hud.show_gap(took - ghost.time)
+		if not run.is_empty():
+			run["splits"].append(run["time"])
+			if best_run_splits.size() > level_index:       # compare the whole run, not just this course
+				hud.show_gap(float(run["time"]) - float(best_run_splits[level_index]))
 
 
 func _on_pad_touched(body: Node3D, velocity: Vector3, is_shot: bool) -> void:
@@ -786,6 +886,14 @@ func _input(event: InputEvent) -> void:
 		sounds["roll"].play()
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE and hud.screen == null:
 		_on_menu("pause", 0)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and hud.screen == null:
+		_retry()
+	if event is InputEventScreenTouch and event.pressed:
+		# Buttons only notice the first finger, so these two are checked here: a thumb may be on the stick.
+		if hud.over_button(hud.retry_button, event.position):
+			_on_menu("again", 0)
+		elif touch_id != -1 and hud.over_button(hud.pause_button, event.position):
+			_on_menu("pause", 0)
 	if event is InputEventScreenTouch:
 		if event.pressed and touch_id == -1 and not hud.blocks(event.position):
 			touch_id = event.index
@@ -822,6 +930,12 @@ func _physics_process(delta: float) -> void:
 		wanted = Vector2.ZERO
 	tilt = tilt.lerp(wanted, clampf(delta * 8.0, 0.0, 1.0))
 	_find_place()
+	if mode == "course" and not run.is_empty() and state in ["play", "fell", "timeout"]:
+		run["time"] += delta
+	if mode == "course" and state == "play" and not ball.placing:
+		var gap := ghost.record(ball.global_position, clock, near["d"] / builder.track.length())
+		if not is_nan(gap):
+			hud.show_gap(gap)
 	var speed := ball.linear_velocity
 	if mode != "title" and not ball.placing:
 		var knock := (speed - last_velocity).length()
@@ -864,6 +978,8 @@ func _process(delta: float) -> void:
 	for gem in get_tree().get_nodes_in_group("gems"):
 		gem.rotate_y(delta * 2.5)
 	_move_camera(delta)
+	# The ball is drawn a little behind the physics clock, so its ghost has to be too.
+	ghost.show_at(clock - (1.0 - Engine.get_physics_interpolation_fraction()) / Engine.physics_ticks_per_second if state == "play" else took, _ball_seen())
 
 
 func _update_rules(delta: float) -> void:
@@ -872,10 +988,14 @@ func _update_rules(delta: float) -> void:
 	if state == "play":
 		if mode == "comet":
 			_update_comet()
+		elif mode == "course":
+			time_left = maxf(float(Data.COURSES[level_index]["time"]) - clock, 0.0)
 		elif mode != "endless":
 			time_left = maxf(time_left - delta, 0.0)
 		if ball.global_position.y < _floor_below() - FALL_DEPTH:
 			falls += 1
+			if not run.is_empty():
+				run["falls"] += 1
 			sounds["fall"].play()
 			_set_state("fell", "Fell off!")
 		elif mode in ["course", "rush"] and time_left == 0.0:
@@ -894,11 +1014,17 @@ func _update_rules(delta: float) -> void:
 			_respawn()
 			_set_state("play", "")
 	elif state == "timeout" and state_timer > 1.5:
+		if not run.is_empty():
+			_restart_course()                          # the full run's clock keeps going
+			return
 		_set_state("over", "")
 		if mode == "rush":
 			_show_rush_result()
 		else:
 			hud.show_result("Out of time", ["Gems %d of %d" % [gems_got, gems_total]], 0, false)
+	elif state == "finished" and state_timer > 1.0 and not run.is_empty():
+		_advance_run()
+		return
 	elif state == "finished" and state_timer > 1.5 and mode == "comet":
 		_finish_turn(comet_score)
 	elif state == "finished" and state_timer > 1.5:
@@ -919,7 +1045,10 @@ func _update_rules(delta: float) -> void:
 		hud.time_label.text = "%04.1f" % time_left
 		hud.gem_label.text = "%d gems" % gems_got
 	else:
-		hud.time_label.text = "%04.1f" % time_left
+		var shown: float = clock if state == "play" else took
+		hud.time_label.text = Hud.clock_text(shown if run.is_empty() else float(run["time"]))
+		if state == "play" and time_left < 10.0:
+			hud.show_hurry(ceili(time_left))
 		hud.gem_label.text = "%d / %d" % [gems_got, gems_total]
 
 

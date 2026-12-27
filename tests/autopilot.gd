@@ -1,6 +1,6 @@
 extends SceneTree
 ## Plays the whole game with the same stick input a player has, and fails if something can't be done:
-## a fall with a finger held down, every course, every shortcut pad, Gem Rush, a two-player Comet Drop, Endless.
+## a fall with a finger held down, every course, the ghost and Retry, a full run, every shortcut pad, Gem Rush, a two-player Comet Drop, Endless.
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tests/autopilot.gd
 
 const MAX_FRAMES := 60 * 1800
@@ -16,6 +16,8 @@ var problems: Array = []
 var waiting := 0               # frames spent on the result screen
 var settling := 0              # frames left in which the ball must rest at the start
 var fall_step := 0
+var ghost_step := 0
+var run_course := -1
 var shot_index := -1
 var shot_frames := 0
 var runs: Array = []
@@ -50,7 +52,7 @@ func _next_course(how: String) -> void:
 	waiting = 0
 	falls = 0
 	if game.level_index == SPEEDS.size() - 1:
-		phase = "shots"
+		phase = "ghost"
 		game.play_course(0)
 		return
 	if how == "next":
@@ -85,6 +87,8 @@ func _physics_process(_delta: float) -> bool:
 	match phase:
 		"fall": _fall()
 		"courses": _course()
+		"ghost": _ghost()
+		"run": _run()
 		"shots": _shots()
 		"rush": _rush()
 		"comet": _comet()
@@ -169,7 +173,7 @@ func _course() -> void:
 	if game.state != last_state:
 		last_state = game.state
 		if last_state == "over":
-			print("cleared course %d in %.1fs after %d falls, %d of %d gems" % [game.level_index + 1, game.Data.COURSES[game.level_index]["time"] - game.time_left, falls, game.gems_got, game.gems_total])
+			print("cleared course %d in %.1fs after %d falls, %d of %d gems" % [game.level_index + 1, game.took, falls, game.gems_got, game.gems_total])
 		elif last_state == "fell" or last_state == "timeout":
 			falls += 1
 			print("%s on course %d at %.0f, speed %.1f, clock %.1f" % ["fell on" if last_state == "fell" else "timeout, fell on", game.level_index + 1, game.near["d"], game.cam_speed, game.clock])
@@ -179,6 +183,63 @@ func _course() -> void:
 				return
 	if game.state == "play":
 		_follow(SPEEDS[game.level_index] * TRIES[falls])
+
+
+## The best run of course 1 must play back, and Retry must start the try over with another finger held down.
+func _ghost() -> void:
+	ghost_step += 1
+	var ghost = game.ghost
+	_follow(SPEEDS[0])
+	if ghost_step == 1:
+		for i in SPEEDS.size():
+			ghost.open(i, game.Data.COURSES[i])
+			if ghost.time <= 0.0 or ghost.splits.size() != 3 or absf(ghost.path.size() / 20.0 - ghost.time) > 0.15:
+				_problem("course %d has no good ghost: %s s, %s, %d places" % [i + 1, ghost.time, ghost.splits, ghost.path.size()])
+			elif absf(ghost.time - game.best_times[i]) > 0.001:
+				_problem("the ghost of course %d is not the best run" % (i + 1))
+		game.play_course(0)
+	elif ghost_step == 100:
+		if not ghost.visible or ghost.global_position.distance_to(ghost.path[0]) < 1.0:
+			_problem("the ghost does not move")
+		if absf(game.clock - 100.0 / 60.0) > 0.1:
+			_problem("the clock is off: %.2f after 100 steps" % game.clock)
+		var event := InputEventScreenTouch.new()
+		event.index = 1
+		event.pressed = true
+		event.position = game.hud.retry_button.get_global_rect().get_center()
+		game._input(event)
+	elif ghost_step == 104:
+		if game.clock > 0.1 or game.state != "play" or game.ball.global_position.distance_to(game.start_pos) > 0.5:
+			_problem("Retry did not start over: %.2f s, %s" % [game.clock, game.state])
+		print("ghosts and retry: checked")
+		phase = "run"
+		last_state = "play"
+		game.hud.chosen.emit("run", 0)
+
+
+func _run() -> void:
+	if game.level_index != run_course:
+		run_course = game.level_index
+		falls = 0
+		last_state = "play"
+	if game.state != last_state:
+		last_state = game.state
+		if last_state in ["fell", "timeout"]:
+			falls += 1
+			if falls > 20:
+				_problem("the full run got stuck on course %d" % (run_course + 1))
+				phase = "shots"
+				game.play_course(0)
+				return
+	if game.state == "over":
+		var splits: Array = game.run["splits"]
+		print("full run: %.2f s, %d falls" % [game.run["time"], game.run["falls"]])
+		if splits.size() != SPEEDS.size() or absf(splits[-1] - game.best_run) > 0.001 or splits[0] < 3.0:
+			_problem("the full run was not timed right: %s, best %s" % [splits, game.best_run])
+		phase = "shots"
+		game.hud.chosen.emit("course", 0)
+	elif game.state == "play":
+		_follow(SPEEDS[game.level_index] * TRIES[falls % TRIES.size()])
 
 
 ## Puts the ball on each gold pad and checks that it comes down where it should.
