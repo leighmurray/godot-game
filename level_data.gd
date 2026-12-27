@@ -23,7 +23,7 @@ const COURSES := [
 		"shots": [{"from": Vector2(38, 2.4), "to": Vector2(82, 0), "time": 1.9}],
 	},
 	{	# Ride the walls round the bends.
-		"name": "Snake Pipe", "time": 60.0, "par": 12.0, "line": Color("ff7a1f"), "rim": Color("ffe14a"),
+		"name": "Snake Pipe", "time": 60.0, "par": 14.0, "line": Color("ff7a1f"), "rim": Color("ffe14a"),
 		"track": [
 			{"len": 9.0, "width": 7.0}, {"len": 9.0, "curl": 75.0, "width": 9.0, "rise": -2.0},
 			{"len": 30.0, "turn": 100.0}, {"len": 44.0, "turn": -180.0, "rise": -2.0}, {"len": 26.0, "turn": 80.0},
@@ -33,7 +33,7 @@ const COURSES := [
 		"shots": [{"from": Vector2(40, 3.0), "to": Vector2(94, 0), "time": 1.7}],
 	},
 	{	# Hills: too fast and the crests throw you.
-		"name": "Big Dipper", "time": 60.0, "par": 10.0, "line": Color("2fff8a"), "rim": Color("35e8ff"),
+		"name": "Big Dipper", "time": 60.0, "par": 9.0, "line": Color("2fff8a"), "rim": Color("35e8ff"),
 		"track": [
 			{"len": 10.0, "width": 6.0}, {"len": 18.0, "rise": -9.0}, {"len": 14.0, "rise": 5.0}, {"len": 16.0, "rise": -8.0},
 			{"len": 13.0, "rise": 4.0}, {"len": 14.0, "rise": -4.0}, {"len": 14.0},
@@ -42,7 +42,7 @@ const COURSES := [
 		"shots": [{"from": Vector2(9, 2.0), "to": Vector2(60, 0), "time": 2.3}],
 	},
 	{	# Commit to the jump.
-		"name": "Kicker", "time": 60.0, "par": 10.0, "line": Color("c04dff"), "rim": Color("ff8a2f"),
+		"name": "Kicker", "time": 60.0, "par": 8.0, "line": Color("c04dff"), "rim": Color("ff8a2f"),
 		"track": [
 			{"len": 9.0, "width": 6.0}, {"len": 24.0, "rise": -9.0, "curl": 25.0}, {"len": 9.0, "rise": 2.6, "ease": "in", "curl": 0.0},
 			{"len": 9.0, "rise": -3.0, "gap": true},
@@ -61,7 +61,7 @@ const COURSES := [
 		"gems": [Vector2(30, 0), Vector2(48, 1.5), Vector2(66, 0), Vector2(84, -2), Vector2(104, 0), Vector2(122, 0)],
 	},
 	{	# The floor falls away on both sides.
-		"name": "Razorback", "time": 60.0, "par": 16.0, "line": Color("ff4d6d"), "rim": Color("ffd23d"),
+		"name": "Razorback", "time": 60.0, "par": 17.0, "line": Color("ff4d6d"), "rim": Color("ffd23d"),
 		"track": [
 			{"len": 10.0, "width": 6.0}, {"len": 10.0, "curl": -32.0, "width": 5.0}, {"len": 18.0}, {"len": 26.0, "turn": 45.0},
 			{"len": 8.0, "curl": 0.0, "width": 6.0}, {"len": 10.0, "curl": -40.0, "width": 4.5}, {"len": 16.0, "rise": -2.0}, {"len": 12.0, "curl": 0.0, "width": 7.0},
@@ -70,7 +70,7 @@ const COURSES := [
 		"shots": [{"from": Vector2(8, -2.2), "to": Vector2(66, 0), "time": 2.4}],
 	},
 	{	# A stormy floor.
-		"name": "Rough Sea", "time": 60.0, "par": 13.0, "line": Color("1f9dff"), "rim": Color("ff2d95"),
+		"name": "Rough Sea", "time": 60.0, "par": 14.0, "line": Color("1f9dff"), "rim": Color("ff2d95"),
 		"track": [
 			{"len": 9.0, "width": 7.0}, {"len": 36.0, "wave": Vector2(1.2, 5)}, {"len": 28.0, "turn": 90.0, "wave": Vector2(1.0, 4), "bank": 12.0},
 			{"len": 24.0, "wave": Vector2(2.2, 3), "rise": -3.0, "width": 5.5}, {"len": 14.0, "width": 7.0},
@@ -84,12 +84,12 @@ const COURSES := [
 			{"len": 9.0, "width": 6.0}, {"len": 12.0, "rise": -3.0}, {"len": 26.0, "gap": true}, {"len": 9.0, "width": 7.0},
 			{"len": 14.0, "turn": 40.0, "rise": -3.0, "curl": 30.0}, {"len": 6.0, "curl": 0.0}, {"len": 24.0, "gap": true}, {"len": 14.0, "width": 7.0},
 		],
-		"dishes": [{"at": 34.0, "radius": 13.2, "depth": 3.5, "hole": 3.0}, {"at": 88.0, "radius": 12.2, "depth": 3.0, "hole": 4.5}],
+		"dishes": [{"at": 34.0, "radius": 13.0, "depth": 2.4, "hole": 3.0}, {"at": 88.0, "radius": 12.0, "depth": 2.2, "hole": 4.5}],
 		"gems": [Vector2(15, 0), Vector2(51, 0), Vector2(62, 0), Vector2(104, 0)],
 		"shots": [{"from": Vector2(72, 2.4), "to": Vector2(105, 0), "time": 1.9}],
 	},
 	{	# Slow hands.
-		"name": "Needle", "time": 60.0, "par": 17.0, "line": Color("ff3b3b"), "rim": Color("ffe14a"),
+		"name": "Needle", "time": 60.0, "par": 24.0, "line": Color("ff3b3b"), "rim": Color("ffe14a"),
 		"track": [
 			{"len": 10.0, "width": 6.0}, {"len": 18.0, "width": 1.8}, {"len": 16.0, "turn": 50.0, "width": 2.0}, {"len": 9.0, "width": 6.0},
 			{"len": 18.0, "width": 1.3}, {"len": 14.0, "turn": -50.0, "width": 1.6}, {"len": 12.0, "width": 7.0},
@@ -98,7 +98,7 @@ const COURSES := [
 		"shots": [{"from": Vector2(8, 2.2), "to": Vector2(49, 0), "time": 2.2}],
 	},
 	{	# Never stop.
-		"name": "Domino Run", "time": 60.0, "par": 9.0, "line": Color("ffd23d"), "rim": Color("ff3b3b"),
+		"name": "Domino Run", "time": 60.0, "par": 10.0, "line": Color("ffd23d"), "rim": Color("ff3b3b"),
 		"track": [
 			{"len": 9.0, "width": 6.0}, {"len": 20.0, "gap": true}, {"len": 8.0, "width": 5.0},
 			{"len": 25.0, "turn": 90.0, "gap": true}, {"len": 14.0, "width": 7.0},
@@ -108,7 +108,7 @@ const COURSES := [
 		"shots": [{"from": Vector2(35, 1.6), "to": Vector2(68, 0), "time": 1.8}],
 	},
 	{	# Read the gaps.
-		"name": "Hammer Alley", "time": 60.0, "par": 14.0, "line": Color("c04dff"), "rim": Color("ff8a2f"),
+		"name": "Hammer Alley", "time": 60.0, "par": 15.0, "line": Color("c04dff"), "rim": Color("ff8a2f"),
 		"track": [
 			{"len": 10.0, "width": 8.0}, {"len": 10.0, "curl": 25.0}, {"len": 50.0, "rise": -5.0}, {"len": 22.0, "turn": 70.0, "curl": 40.0}, {"len": 14.0, "curl": 0.0},
 		],

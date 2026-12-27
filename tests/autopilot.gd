@@ -116,6 +116,11 @@ func _follow(speed: float) -> void:
 	var p: Vector3 = game.ball.global_position
 	var flat := Vector2(game.ball.linear_velocity.x, game.ball.linear_velocity.z).length()
 	var lane := 0.0
+	# Don't brake for a jump.
+	if game.mode == "endless" or (game.mode == "course" and game.Data.COURSES[game.level_index].has("boosts")):
+		for ahead in [0.0, 5.0, 10.0]:
+			if track.samples[track.index_at(d + ahead)]["gap"]:
+				speed = maxf(speed, 21.0)
 	if game.mode == "course":
 		for dish in game.Data.COURSES[game.level_index].get("dishes", []):
 			if absf(d + 2.0 - dish["at"]) < dish["hole"] + 6.0:
@@ -179,6 +184,8 @@ func _shots() -> void:
 		if shot_frames < 30 or (game.ball.get_contact_count() == 0 and shot_frames < 240):
 			return
 		var miss: float = game.ball.global_position.distance_to(shot["to"])
+		if game.ball.get_contact_count() == 0:
+			print("  no floor there: now at %s, mark %s" % [game.ball.global_position, shot["to"]])
 		print("shot on course %d lands %.1f from its mark" % [game.level_index + 1, miss])
 		if miss > 3.0:
 			_problem("shot on course %d misses by %.1f" % [game.level_index + 1, miss])

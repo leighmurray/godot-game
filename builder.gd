@@ -7,6 +7,7 @@ signal pad_touched(body: Node3D, velocity: Vector3, is_shot: bool)
 
 const Track := preload("res://track.gd")
 const GRAVITY := 30.0
+const DRAG := 0.15               # the ball's own damping plus the engine's default 0.1
 
 var root: Node3D
 var movers: Array = []
@@ -391,9 +392,9 @@ func add_shot(spot: Transform3D, to: Vector3, time: float) -> void:
 	shots.append({"from": spot.origin, "to": target, "time": time})
 	pad.body_entered.connect(func(body: Node3D) -> void:
 		var way := target - body.global_position
-		way *= 1.0 + 0.025 * time                      # makes up for air drag
-		way.y += 0.5 * GRAVITY * time * time
-		pad_touched.emit(body, way / time, true))
+		var reach := (1.0 - exp(-DRAG * time)) / DRAG  # how far a speed of 1 gets in that time, with drag
+		way.y += GRAVITY * (time - reach) / DRAG
+		pad_touched.emit(body, way / reach, true))
 
 
 func add_gem(point: Vector3) -> Area3D:
