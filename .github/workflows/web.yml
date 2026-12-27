@@ -35,6 +35,9 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
 
+      - name: Stamp the version (the number of this build)
+        run: echo "$GITHUB_RUN_NUMBER" > version.txt
+
       - name: Import assets
         run: '"$RUNNER_TEMP/godot" --headless --path . --import'
 
@@ -54,6 +57,7 @@ jobs:
           mkdir -p build/web
           "$RUNNER_TEMP/godot" --headless --path . --export-release Web build/web/index.html
           test -f build/web/index.html
+          cp version.txt build/web/version.txt   # running games look here for a newer version
 
       - uses: actions/upload-pages-artifact@v3
         with:

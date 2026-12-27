@@ -44,6 +44,8 @@ var speed_label: Label
 var pause_button: Button
 var fps_label: Label
 var quality: Quality
+var version: String = FileAccess.get_file_as_string("res://version.txt").strip_edges()
+var on_title: bool = false
 var _frames: int = 0
 var _elapsed: float = 0.0
 var _slowest: float = 0.0
@@ -69,7 +71,7 @@ func _ready() -> void:
 	pause_button.position += Vector2(-154, 78)
 	play_box.add_child(pause_button)
 	play_box.hide()
-	fps_label = _text("", 24, Color("5dff7a"))
+	fps_label = _text("v" + version, 24, Color("5dff7a"))
 	fps_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	fps_label.position += Vector2(20, -50)
 	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -85,7 +87,7 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_slowest = maxf(_slowest, delta)
 	if _elapsed >= 0.5:
-		fps_label.text = "%d fps   low %d   sharpness %d%%" % [roundi(_frames / _elapsed), roundi(1.0 / _slowest), roundi(quality.scale * 100.0)]
+		fps_label.text = "v%s   %d fps   low %d   sharpness %d%%" % [version, roundi(_frames / _elapsed), roundi(1.0 / _slowest), roundi(quality.scale * 100.0)]
 		_frames = 0
 		_elapsed = 0.0
 		_slowest = 0.0
@@ -98,11 +100,14 @@ func show_play() -> void:
 	play_box.show()
 
 
-func show_title(muted: bool, best_rush: int, best_endless: int) -> void:
+func show_title(muted: bool, best_rush: int, best_endless: int, newer: String) -> void:
 	var box := _open(0.25)
+	on_title = true
 	box.add_child(_text("MARBLE DRIFT", 84, PINK))
 	box.add_child(_text("Tilt the world. Mind the edge.", 30, Color.WHITE))
 	box.add_child(_gap(350))
+	if newer != "":
+		box.add_child(_button("Update ready: load v" + newer, "update", 0, Color.WHITE, Vector2(560, 72), 30))
 	box.add_child(_button("Adventure", "select", 0, PINK))
 	box.add_child(_button("Gem Rush" + ("   best %d" % best_rush if best_rush > 0 else ""), "rush", 0, GOLD))
 	box.add_child(_button("Endless" + ("   best %d m" % best_endless if best_endless > 0 else ""), "endless", 0, CYAN))
@@ -223,6 +228,7 @@ func set_stick(active: bool, origin: Vector2, knob: Vector2) -> void:
 # ---------------------------------------------------------------- pieces
 
 func _clear() -> void:
+	on_title = false
 	if screen != null:
 		screen.queue_free()
 		screen = null

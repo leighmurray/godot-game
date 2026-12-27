@@ -93,6 +93,8 @@ var best_rush: int = 0
 var best_endless: int = 0
 var muted: bool = false
 
+var newer: String = ""              # the version online, if it is not the one running
+
 
 func _ready() -> void:
 	# Physics runs 60 times a second. On faster screens the engine fills in the frames between, but only
@@ -111,6 +113,32 @@ func _ready() -> void:
 	add_child(hud)
 	AudioServer.set_bus_mute(0, muted)
 	show_title()
+	if OS.has_feature("web"):
+		var timer := Timer.new()
+		timer.wait_time = 2.0
+		timer.autostart = true
+		timer.timeout.connect(_look_for_update)
+		add_child(timer)
+
+
+## On the title screen, asks the site which version is online.
+var _asks: int = 0
+
+func _look_for_update() -> void:
+	if not hud.on_title or newer != "":
+		return
+	var online := str(JavaScriptBridge.eval("window.onlineVersion || ''"))
+	if online.is_valid_int() and online != hud.version:
+		newer = online
+		show_title()
+	elif _asks % 15 == 0:                              # every half minute
+		JavaScriptBridge.eval("fetch('version.txt', {cache: 'no-store'}).then(r => r.ok ? r.text() : '').then(t => { window.onlineVersion = t.trim(); }).catch(() => {}); 0")
+	_asks += 1
+
+
+## Browsers keep old files for a while, so fetch the new ones first and then reload.
+func _load_update() -> void:
+	JavaScriptBridge.eval("Promise.all([location.href, 'index.js', 'index.pck'].map(f => fetch(f, {cache: 'reload'}).then(r => r.blob()))).finally(() => location.reload()); 0")
 
 
 # ---------------------------------------------------------------- menus and modes
@@ -121,6 +149,8 @@ func _on_menu(action: String, value: int) -> void:
 	match action:
 		"title":
 			show_title()
+		"update":
+			_load_update()
 		"select":
 			hud.show_select(stars, unlocked if LOCK_COURSES else Data.COURSES.size())
 		"course":
@@ -165,7 +195,7 @@ func _on_menu(action: String, value: int) -> void:
 			AudioServer.set_bus_mute(0, muted)
 			_save_progress()
 			if mode == "title":
-				hud.show_title(muted, best_rush, best_endless)
+				hud.show_title(muted, best_rush, best_endless, newer)
 			else:
 				hud.show_pause(muted, party.is_empty())
 				get_tree().paused = true
@@ -177,7 +207,7 @@ func show_title() -> void:
 	mode = "title"
 	party = {}
 	_play_music("music")
-	hud.show_title(muted, best_rush, best_endless)
+	hud.show_title(muted, best_rush, best_endless, newer)
 
 
 func play_course(index: int) -> void:
