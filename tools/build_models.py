@@ -95,7 +95,7 @@ def build_robot():
     """Zip, the robot who runs inside the ball. It faces +Y (Godot's forward) and fits a 0.45 radius.
     The arms and legs are separate parts with their pivots at the joints, so main.gd can swing them."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    shell = material("Shell", (0.85, 0.88, 1.0), roughness=0.3, glow=0.12)
+    shell = material("Shell", (0.42, 0.45, 0.62), roughness=0.45)
     dark = material("Joint", (0.05, 0.05, 0.12), metallic=0.5, roughness=0.3)
     cyan = material("Cyan", (0.1, 0.95, 1.0), glow=1.0)
     pink = material("Pink", (1.0, 0.12, 0.55), glow=1.0)

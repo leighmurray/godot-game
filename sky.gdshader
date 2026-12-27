@@ -1,4 +1,6 @@
 shader_type sky;
+uniform vec3 horizon = vec3(0.75, 0.06, 0.55);
+uniform vec3 haze = vec3(0.05, 0.25, 0.75);
 // Night sky: a glowing horizon band and twinkling stars.
 
 float hash(vec3 p) {
@@ -10,8 +12,8 @@ float hash(vec3 p) {
 void sky() {
 	float h = EYEDIR.y;
 	vec3 col = mix(vec3(0.030, 0.010, 0.075), vec3(0.004, 0.004, 0.022), smoothstep(0.0, 0.7, abs(h)));
-	col += vec3(0.75, 0.06, 0.55) * exp(-abs(h) * 11.0) * 0.55;
-	col += vec3(0.05, 0.25, 0.75) * exp(-abs(h - 0.12) * 6.0) * 0.18;
+	col += horizon * exp(-abs(h) * 11.0) * 0.55;
+	col += haze * exp(-abs(h - 0.12) * 6.0) * 0.18;
 	if (!AT_CUBEMAP_PASS && h > 0.02) {
 		vec3 p = EYEDIR * 70.0;
 		vec3 cell = floor(p);
