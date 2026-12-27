@@ -29,6 +29,10 @@ var marker_error := 0.0
 
 
 func _initialize() -> void:
+	for i in SPEEDS.size():
+		var tune := AudioStreamOggVorbis.load_from_file("res://music/%02d.ogg" % (i + 1))
+		if tune == null or tune.get_length() < 40.0:
+			_problem("course %d has no music" % (i + 1))
 	game = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(game)
 

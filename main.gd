@@ -7,6 +7,7 @@ const Data := preload("res://level_data.gd")
 const Builder := preload("res://builder.gd")
 const Hud := preload("res://hud.gd")
 const Ball := preload("res://ball.gd")
+const Jukebox := preload("res://jukebox.gd")
 
 const BALL_RADIUS := 0.5
 const GRAVITY := 30.0
@@ -44,6 +45,7 @@ var start_pos: Vector3 = Vector3.ZERO
 var level_root: Node3D
 var builder: Builder
 var hud: Hud
+var jukebox: Jukebox
 var ball: Ball
 var robot: Node3D
 var robot_parts: Dictionary = {}
@@ -216,7 +218,7 @@ func show_title() -> void:
 	_load_level(Data.COURSES[0], 0)
 	mode = "title"
 	party = {}
-	_play_music("music")
+	jukebox.play("music")
 	hud.show_title(muted, best_rush, best_endless, newer)
 
 
@@ -228,7 +230,7 @@ func play_course(index: int) -> void:
 	mode = "course"
 	time_left = level["time"]
 	hud.title_label.text = "%d  %s" % [level_index + 1, level["name"]]
-	_play_music("music" if world != 1 else "music_fast")
+	jukebox.play("%02d" % (level_index + 1))
 	hud.show_play()
 
 
@@ -239,7 +241,7 @@ func play_rush() -> void:
 	for i in RUSH_GEMS:
 		_drop_rush_gem()
 	hud.title_label.text = "Gem Rush"
-	_play_music("music_fast")
+	jukebox.play("music_fast")
 	hud.show_play()
 
 
@@ -263,7 +265,7 @@ func play_endless() -> void:
 	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	level_root.add_child(wall)
 	hud.title_label.text = "Endless"
-	_play_music("music_fast")
+	jukebox.play("music_fast")
 	hud.show_play()
 
 
@@ -293,7 +295,7 @@ func play_comet() -> void:
 		var t := 0.25 + i * 0.22
 		builder.add_gem(lip.lerp(spot, t) + Vector3(luck.randf_range(-4.0, 4.0), 11.0 * (1.0 - pow(2.0 * t - 0.9, 2)), 0))
 	hud.title_label.text = "Player %d" % (int(party.get("turn", 0)) + 1)
-	_play_music("music_fast")
+	jukebox.play("music_fast")
 	hud.show_play()
 
 
@@ -760,49 +762,28 @@ func _build_world() -> void:
 
 
 func _build_sounds() -> void:
-	for sound_name in ["pickup", "fall", "bumper", "goal", "timeout", "boost", "jump", "crumble", "click", "roll", "music", "music_fast"]:
-		var music: bool = sound_name.begins_with("music")
-		var stream: AudioStream = load("res://assets/%s.%s" % [sound_name, "ogg" if music else "wav"])
-		if music:
-			(stream as AudioStreamOggVorbis).loop = true
-		elif sound_name == "roll":
-			var roll := stream as AudioStreamWAV
-			roll.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			roll.loop_begin = 0
-			roll.loop_end = roundi(roll.get_length() * roll.mix_rate)
+	for sound_name in ["pickup", "fall", "bumper", "goal", "timeout", "boost", "jump", "crumble", "click", "roll"]:
+		var stream := load("res://assets/%s.wav" % sound_name) as AudioStreamWAV
+		if sound_name == "roll":
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_begin = 0
+			stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
 		var player := AudioStreamPlayer.new()
 		player.stream = stream
 		add_child(player)
 		sounds[sound_name] = player
-	for tune in ["music", "music_fast"]:
-		sounds[tune].volume_db = -13.0
-		sounds[tune].process_mode = Node.PROCESS_MODE_ALWAYS
+	jukebox = Jukebox.new()
+	add_child(jukebox)
 	sounds["click"].process_mode = Node.PROCESS_MODE_ALWAYS
 	sounds["roll"].volume_db = -80.0
-
-
-var _tune: String = "music"
-var _heard_input: bool = false
-
-
-func _play_music(tune: String) -> void:
-	_tune = tune
-	if not _heard_input:
-		return                                         # browsers only allow sound after a touch or key press
-	for other in ["music", "music_fast"]:
-		if other != tune:
-			sounds[other].stop()
-	if not sounds[tune].playing:
-		sounds[tune].play()
 
 
 # ---------------------------------------------------------------- input
 
 func _input(event: InputEvent) -> void:
-	if not _heard_input and (event is InputEventScreenTouch or event is InputEventKey) and event.pressed:
-		_heard_input = true
+	if not jukebox.unlocked and (event is InputEventScreenTouch or event is InputEventKey) and event.pressed:
+		jukebox.unlock()
 		sounds["roll"].play()
-		_play_music(_tune)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE and hud.screen == null:
 		_on_menu("pause", 0)
 	if event is InputEventScreenTouch:
