@@ -13,7 +13,8 @@ const GRAVITY := 30.0
 const TILT_STRENGTH := 0.6      # sideways pull at full tilt, as a fraction of gravity
 const FALL_DEPTH := 6.0          # how far below the nearest floor counts as fallen
 const STICK_RADIUS := 110.0
-const CAMERA_OFFSET := Vector3(0, 3.7, 6.2)
+const CAMERA_OFFSET := Vector3(0, 3.3, 7.2)
+const CAMERA_DIP := 0.06         # looks this far below the ball, so it sits above the player's thumb
 const CAMERA_TURN := 2.4         # how fast the camera swings round behind the ball, radians a second
 const BUMPER_KICK := 9.0
 const SAVE_PATH := "user://save.cfg"
@@ -965,11 +966,12 @@ func _move_camera(delta: float) -> void:
 	var turn := Basis(Vector3.UP, -cam_heading)
 	var offset := CAMERA_OFFSET
 	if _in_flight():
-		offset = Vector3(0, 7.0, 8.0)                  # high enough to see the target
+		offset = Vector3(0, 5.2, 8.6)                  # high enough to see the target
 	camera.global_position = camera.global_position.lerp(at + turn * offset, 1.0 - exp(-delta * 9.5))
-	camera.look_at(at + turn * Vector3(0, 0.6, -2.0))
+	camera.look_at(at)
+	camera.rotate_object_local(Vector3(1, 0, 0), -CAMERA_DIP)
 	camera.rotate_object_local(Vector3(0, 0, 1), tilt.x * 0.26)
-	camera.rotate_object_local(Vector3(1, 0, 0), -tilt.y * 0.1)
+	camera.rotate_object_local(Vector3(1, 0, 0), -tilt.y * 0.04)
 	shake = maxf(0.0, shake - delta * 2.5)
 	camera.h_offset = sin(clock * 71.0) * shake * 0.25
 	camera.v_offset = sin(clock * 93.0) * shake * 0.25
