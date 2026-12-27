@@ -49,6 +49,7 @@ var robot_parts: Dictionary = {}
 var stride: float = 0.0
 var camera: Camera3D
 var abyss: MeshInstance3D
+var environment: Environment
 var abyss_material: ShaderMaterial
 var sky_material: ShaderMaterial
 var sounds: Dictionary = {}
@@ -149,6 +150,13 @@ func _on_menu(action: String, value: int) -> void:
 	match action:
 		"title":
 			show_title()
+		"speed":
+			get_tree().paused = true
+			hud.show_testing()
+			hud.show_speed(await hud.quality.speed_test(environment, abyss, level_root))
+		"back_to_pause":
+			hud.show_pause(muted, party.is_empty())
+			get_tree().paused = true
 		"update":
 			_load_update()
 		"select":
@@ -649,6 +657,7 @@ func _build_world() -> void:
 	sky.sky_material = sky_material
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY        # reflections are baked once, not per frame
 	var env := Environment.new()
+	environment = env
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR

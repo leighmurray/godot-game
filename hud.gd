@@ -87,7 +87,7 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_slowest = maxf(_slowest, delta)
 	if _elapsed >= 0.5:
-		fps_label.text = "v%s   %d fps   low %d   sharpness %d%%" % [version, roundi(_frames / _elapsed), roundi(1.0 / _slowest), roundi(quality.scale * 100.0)]
+		fps_label.text = "v%s   %d fps   low %d   sharpness %d%%   screen %d Hz" % [version, roundi(_frames / _elapsed), roundi(1.0 / _slowest), roundi(quality.scale * 100.0), roundi(quality.screen_hz)]
 		_frames = 0
 		_elapsed = 0.0
 		_slowest = 0.0
@@ -210,7 +210,24 @@ func show_pause(muted: bool, can_restart: bool) -> void:
 	if can_restart:
 		box.add_child(_button("Restart", "retry", 0, CYAN))
 	box.add_child(_button("Sound: off" if muted else "Sound: on", "mute", 0, Color("8a8fd0")))
+	box.add_child(_button("Speed test", "speed", 0, Color("8a8fd0")))
 	box.add_child(_button("Menu", "title", 0, Color("8a8fd0")))
+
+
+func show_testing() -> void:
+	_clear()
+	play_box.hide()
+
+
+func show_speed(lines: Array) -> void:
+	var box := _open(0.75)
+	box.add_child(_text("Speed test", 60, CYAN))
+	box.add_child(_text("Time per frame, lower is faster. v%s" % version, 28, Color.WHITE))
+	box.add_child(_gap(16))
+	for line in lines:
+		box.add_child(_text(line, 34, Color.WHITE))
+	box.add_child(_gap(16))
+	box.add_child(_button("Back", "back_to_pause", 0, PINK))
 
 
 ## True when a touch here belongs to a menu or the pause button, not to the tilt stick.
