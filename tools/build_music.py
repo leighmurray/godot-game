@@ -341,7 +341,15 @@ def compose(name, bpm, key, scale, one, two, motif, reply, top=81, lift=0, **sty
         shift = 0
         while pitch(degree + 2) + up + shift < top - 14:
             shift += 12
+        def settle(note, length):
+            """A long note a semitone from the chord sounds sour, so it moves to the nearest chord note."""
+            inside = {c % 12 for c in chords[bar]}
+            if length < 4 or note % 12 in inside or not {(note + 1) % 12, (note - 1) % 12} & inside:
+                return note
+            return min((note + k for k in range(-6, 7) if (note + k) % 12 in inside), key=lambda n: abs(n - note))
+
         melody[bar] = [(at, min((pitch(d) + up + shift - 12 * k for k in range(4)), key=lambda n: (n > top + 5, abs(n - top + 5))), length) for at, d, length in tune]
+        melody[bar] = [(at, settle(note, length), length) for at, note, length in melody[bar]]
     build("music/%s.ogg" % name, bpm, chords, roots, melody, **style)
 
 
