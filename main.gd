@@ -67,6 +67,7 @@ var keys_held: bool = false         # keys still down from before a respawn are 
 var near: Dictionary = {}           # the nearest track sample
 var cam_heading: float = 0.0        # the way the camera faces; "up" on the stick means this way
 var cam_speed: float = 0.0
+var cam_lift: float = 0.0           # extra height to see over the hill behind the ball
 var shake: float = 0.0
 var last_velocity: Vector3 = Vector3.ZERO
 
@@ -352,6 +353,7 @@ func _respawn() -> void:
 	camera.global_position = start_pos + CAMERA_OFFSET
 	cam_heading = 0.0
 	cam_speed = 0.0
+	cam_lift = 0.0
 	last_velocity = Vector3.ZERO
 	wings.hide()
 	_find_place()
@@ -759,11 +761,15 @@ func _build_world() -> void:
 
 func _build_sounds() -> void:
 	for sound_name in ["pickup", "fall", "bumper", "goal", "timeout", "boost", "jump", "crumble", "click", "roll", "music", "music_fast"]:
-		var stream := load("res://assets/%s.wav" % sound_name) as AudioStreamWAV
-		if sound_name == "roll" or sound_name.begins_with("music"):
-			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			stream.loop_begin = 0
-			stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+		var music: bool = sound_name.begins_with("music")
+		var stream: AudioStream = load("res://assets/%s.%s" % [sound_name, "ogg" if music else "wav"])
+		if music:
+			(stream as AudioStreamOggVorbis).loop = true
+		elif sound_name == "roll":
+			var roll := stream as AudioStreamWAV
+			roll.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			roll.loop_begin = 0
+			roll.loop_end = roundi(roll.get_length() * roll.mix_rate)
 		var player := AudioStreamPlayer.new()
 		player.stream = stream
 		add_child(player)
@@ -950,6 +956,23 @@ func _ball_seen() -> Vector3:
 	return ball.global_position if ball.placing or seen.distance_to(ball.global_position) > 3.0 else seen
 
 
+## How much higher the camera must be so that no floor behind the ball gets in the way.
+func _lift_over_hills(at: Vector3, offset: Vector3) -> float:
+	var track := builder.track
+	if track.samples.is_empty() or at.distance_to(near["pos"]) > 5.0:
+		return 0.0
+	var lift := 0.0
+	var d: float = near["d"]
+	var i := track.index_at(d)
+	while i >= 0 and d - float(track.samples[i]["d"]) < offset.z + 3.0:   # the camera lags behind when it is fast
+		var back := Vector2(at.x - track.points[i].x, at.z - track.points[i].z).length()
+		if back > 1.2 and not track.samples[i]["gap"]:
+			var slope := (track.points[i].y + 0.9 - at.y) / back
+			lift = maxf(lift, slope * offset.z - offset.y)
+		i -= 1
+	return minf(lift, 8.0)
+
+
 ## The camera trails the ball, drops back and widens with speed, and rolls with the tilt.
 func _move_camera(delta: float) -> void:
 	var at := _ball_seen()
@@ -967,6 +990,8 @@ func _move_camera(delta: float) -> void:
 	var offset := CAMERA_OFFSET
 	if _in_flight():
 		offset = Vector3(0, 5.2, 8.6)                  # high enough to see the target
+	cam_lift = lerpf(cam_lift, _lift_over_hills(at, offset), 1.0 - exp(-delta * 12.0))
+	offset.y += cam_lift
 	camera.global_position = camera.global_position.lerp(at + turn * offset, 1.0 - exp(-delta * 9.5))
 	camera.look_at(at)
 	camera.rotate_object_local(Vector3(1, 0, 0), -CAMERA_DIP)
