@@ -25,6 +25,8 @@ var looks: Array = []
 var thumb := Vector2.ZERO
 var promised := Vector3.ZERO
 var marker_error := 0.0
+var touch_spot := Vector3.ZERO
+var touch_speed := Vector3.ZERO
 
 
 func _initialize() -> void:
@@ -243,7 +245,7 @@ func _comet() -> void:
 			game.hud.chosen.emit("party_comet", 0)
 			game.hud.chosen.emit("turn", 0)
 			return
-		print("comet turn scores: careful %s, clumsy %s" % turns)
+		print("comet turn scores: careful %s\ncomet turn scores: clumsy %s" % turns)
 		print("comet turn: marker was off by at most %.1f" % marker_error)
 		if turns[0].min() < 25 or turns[1].count(0) > 1:
 			_problem("the Comet Drop target is too hard to reach")
@@ -255,6 +257,9 @@ func _comet() -> void:
 		return
 	if game.state == "finished" and last_state == "play":
 		last_state = "finished"
+		var slid: Vector3 = game.ball.global_position - touch_spot
+		if comet_games < 2:
+			print("comet turn slide: %.2f, %.2f from speed %.1f, %.1f" % [slid.x, slid.z, touch_speed.x, touch_speed.z])
 		marker_error = maxf(marker_error, game.ball.global_position.distance_to(promised))
 	if game.state != "play":
 		return
@@ -265,6 +270,8 @@ func _comet() -> void:
 		var spot: Vector3 = game.landing_spot()
 		var off: Vector3 = game.target.position - spot
 		promised = spot
+		touch_spot = game.ball.global_position
+		touch_speed = game.ball.linear_velocity
 		if careful:
 			game.stick = Vector2(off.x, off.z).limit_length(4.0) / 4.0
 		else:
