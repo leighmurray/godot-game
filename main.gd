@@ -15,6 +15,7 @@ const STICK_RADIUS := 110.0
 const CAMERA_OFFSET := Vector3(0, 4.0, 6.6)
 const BUMPER_KICK := 9.0
 const SAVE_PATH := "user://save.cfg"
+const LOCK_COURSES := false     # true makes players open the courses one by one
 const RUSH_TIME := 60.0
 const RUSH_GEMS := 6
 
@@ -89,7 +90,7 @@ func _on_menu(action: String, value: int) -> void:
 		"title":
 			show_title()
 		"select":
-			hud.show_select(stars, unlocked)
+			hud.show_select(stars, unlocked if LOCK_COURSES else Data.COURSES.size())
 		"course":
 			play_course(value)
 		"next":
