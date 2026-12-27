@@ -49,7 +49,7 @@ func _ready() -> void:
 	add_child(play_box)
 	stick_view = StickView.new()
 	play_box.add_child(_full(stick_view))
-	title_label = _readout(HORIZONTAL_ALIGNMENT_LEFT, 34)
+	title_label = _readout(HORIZONTAL_ALIGNMENT_LEFT, 27)
 	time_label = _readout(HORIZONTAL_ALIGNMENT_CENTER, 54)
 	gem_label = _readout(HORIZONTAL_ALIGNMENT_RIGHT, 34)
 	message_label = _readout(HORIZONTAL_ALIGNMENT_CENTER, 72)
