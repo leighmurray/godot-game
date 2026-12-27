@@ -41,6 +41,10 @@ var gem_label: Label
 var message_label: Label
 var speed_label: Label
 var pause_button: Button
+var fps_label: Label
+var _frames: int = 0
+var _elapsed: float = 0.0
+var _slowest: float = 0.0
 var screen: Control
 
 
@@ -63,6 +67,24 @@ func _ready() -> void:
 	pause_button.position += Vector2(-154, 78)
 	play_box.add_child(pause_button)
 	play_box.hide()
+	fps_label = _text("", 24, Color("5dff7a"))
+	fps_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	fps_label.position += Vector2(20, -50)
+	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_label.z_index = 10                             # stays on top of the menus
+	add_child(fps_label)
+
+
+## Frames a second, and what the slowest single frame would come to: that one is the stutter you feel.
+func _process(delta: float) -> void:
+	_frames += 1
+	_elapsed += delta
+	_slowest = maxf(_slowest, delta)
+	if _elapsed >= 0.5:
+		fps_label.text = "%d fps   low %d" % [roundi(_frames / _elapsed), roundi(1.0 / _slowest)]
+		_frames = 0
+		_elapsed = 0.0
+		_slowest = 0.0
 
 
 # ---------------------------------------------------------------- screens
