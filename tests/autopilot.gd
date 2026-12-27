@@ -238,7 +238,7 @@ func _rush() -> void:
 			var out := -beside.normalized() if beside.length() > 0.05 else way.normalized().cross(Vector3.UP)
 			way = to + out * 2.4
 			break
-	_push((way * 2.0).limit_length(6.0))
+	_push(way.normalized() * clampf(way.length() * 2.0, 5.0, 7.0))   # easing off would leave it hanging on the slope
 
 
 ## Player 1 steers carefully. Player 2 is clumsy: looks at the landing marker only twice a second, reacts
