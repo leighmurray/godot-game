@@ -76,7 +76,7 @@ func show_title(muted: bool, best_rush: int, best_endless: int) -> void:
 	var box := _open(0.25)
 	box.add_child(_text("MARBLE DRIFT", 84, PINK))
 	box.add_child(_text("Tilt the world. Mind the edge.", 30, Color.WHITE))
-	box.add_child(_gap(290))
+	box.add_child(_gap(350))
 	box.add_child(_button("Adventure", "select", 0, PINK))
 	box.add_child(_button("Gem Rush" + ("   best %d" % best_rush if best_rush > 0 else ""), "rush", 0, GOLD))
 	box.add_child(_button("Endless" + ("   best %d m" % best_endless if best_endless > 0 else ""), "endless", 0, CYAN))

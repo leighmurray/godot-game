@@ -79,7 +79,7 @@ const COURSES := [
 		"shots": [{"from": Vector2(42, 2.4), "to": Vector2(76, 0), "time": 1.6}],
 	},
 	{	# Two bowls with a hole in the bottom. Swing round it.
-		"name": "The Drain", "time": 60.0, "par": 11.0, "line": Color("3df0ff"), "rim": Color("ff5b2e"),
+		"name": "The Drain", "time": 60.0, "par": 14.0, "line": Color("3df0ff"), "rim": Color("ff5b2e"),
 		"track": [
 			{"len": 9.0, "width": 6.0}, {"len": 12.0, "rise": -3.0}, {"len": 26.0, "gap": true}, {"len": 9.0, "width": 7.0},
 			{"len": 14.0, "turn": 40.0, "rise": -3.0, "curl": 30.0}, {"len": 6.0, "curl": 0.0}, {"len": 24.0, "gap": true}, {"len": 14.0, "width": 7.0},

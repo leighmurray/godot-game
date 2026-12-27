@@ -510,7 +510,7 @@ func _build_next_piece() -> void:
 func _update_endless(delta: float) -> void:
 	var here: float = near["d"]
 	farthest = maxf(farthest, here)
-	var speed := clampf(5.0 + farthest * 0.009, 5.0, 12.0)
+	var speed := clampf(5.0 + farthest * 0.011, 5.0, 20.0)
 	wall_d = maxf(wall_d + speed * delta, here - 32.0)
 	var track := builder.track
 	var sample: Dictionary = track.samples[track.index_at(wall_d)]
