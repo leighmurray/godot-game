@@ -13,8 +13,8 @@ var root: Node3D
 var movers: Array = []
 var shots: Array = []            # {from, to, time}, kept for the tests
 var track: Track
-var floor_material: StandardMaterial3D
-var loose_material: StandardMaterial3D
+var floor_material: ShaderMaterial
+var loose_material: ShaderMaterial
 var rim: StandardMaterial3D
 
 var _gem: PackedScene = load("res://assets/crystal.glb")
@@ -22,8 +22,6 @@ var _gate: PackedScene = load("res://assets/gate.glb")
 var _bumper: PackedScene = load("res://assets/bumper.glb")
 var _albedo := texture("floor_albedo.png")
 var _glow := texture("floor_glow.png")
-var _normal := texture("floor_normal.png")
-var _rough := texture("floor_rough.png")
 
 
 ## Loads a texture with mipmaps, so tiles stay smooth in the distance.
@@ -40,11 +38,8 @@ func begin(new_root: Node3D, line_color: Color, rim_color: Color) -> void:
 	track = Track.new()
 	movers.clear()
 	shots.clear()
-	loose_material = _make_floor_material(line_color)
-	loose_material.uv1_triplanar = true
-	loose_material.uv1_triplanar_sharpness = 8.0
-	loose_material.uv1_scale = Vector3(0.5, 0.5, 0.5)
-	floor_material = _make_floor_material(line_color)
+	loose_material = _make_floor_material(line_color, true)
+	floor_material = _make_floor_material(line_color, false)
 	rim = glow_material(rim_color)
 	rim.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -201,9 +196,7 @@ func add_dish(at: Vector3, radius: float, depth: float, hole: float) -> StaticBo
 			for k in [a, c, c + 1, a, c + 1, a + 1]:
 				indices.append(k)
 				faces.append(points[k])
-	var material := floor_material.duplicate() as StandardMaterial3D
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var body := _surface_body(points, normals, tangents, uvs, indices, faces, material)
+	var body := _surface_body(points, normals, tangents, uvs, indices, faces, floor_material)
 	var tubes := {"points": PackedVector3Array(), "indices": PackedInt32Array()}
 	for r in ([hole, radius] if hole > 0.0 else [radius]):
 		var line: Array = []
@@ -439,19 +432,13 @@ func _area(spot: Transform3D, size: Vector3, offset: Vector3) -> Area3D:
 	return area
 
 
-func _make_floor_material(line_color: Color) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_texture = _albedo
-	material.emission_enabled = true
-	material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-	material.emission = line_color
-	material.emission_texture = _glow
-	material.normal_enabled = true
-	material.normal_texture = _normal
-	material.roughness_texture = _rough
-	material.roughness = 1.0
-	material.metallic = 0.3
-	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+func _make_floor_material(line_color: Color, boxed: bool) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = load("res://floor.gdshader") as Shader
+	material.set_shader_parameter("tiles", _albedo)
+	material.set_shader_parameter("lines", _glow)
+	material.set_shader_parameter("line_color", line_color)
+	material.set_shader_parameter("boxed", boxed)
 	return material
 
 

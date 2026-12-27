@@ -641,8 +641,6 @@ func _build_world() -> void:
 	light.rotation_degrees = Vector3(-65, 25, 0)
 	light.light_color = Color("a9b4ff")
 	light.light_energy = 0.6
-	light.shadow_enabled = true
-	light.directional_shadow_max_distance = 60.0
 	add_child(light)
 
 	abyss_material = ShaderMaterial.new()
@@ -695,12 +693,6 @@ func _build_world() -> void:
 	var ball_visual := MeshInstance3D.new()
 	ball_visual.mesh = ball_mesh
 	ball.add_child(ball_visual)
-	var ball_light := OmniLight3D.new()     # the ball lights the floor around it
-	ball_light.light_color = Color("ff7ac0")
-	ball_light.light_energy = 1.2
-	ball_light.omni_range = 4.5
-	ball_light.light_cull_mask = 1          # layer 2 is the robot, which sits right at the light
-	ball.add_child(ball_light)
 	add_child(ball)
 
 	wings = Node3D.new()                    # Zip's glider, for Comet Drop
@@ -948,6 +940,7 @@ func _move_camera(delta: float) -> void:
 
 ## Zip stays upright inside the ball, turns to face the way it rolls and runs to keep up.
 func _animate_robot(delta: float) -> void:
+	RenderingServer.global_shader_parameter_set("ball_position", _ball_seen())     # its light and shadow on the floor
 	robot.global_position = _ball_seen()
 	var flat := Vector3(ball.linear_velocity.x, 0, ball.linear_velocity.z)
 	var speed := flat.length()
