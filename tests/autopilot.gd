@@ -19,6 +19,12 @@ var fall_step := 0
 var shot_index := -1
 var shot_frames := 0
 var runs: Array = []
+var comet_games := 0
+var turns: Array = [[], []]    # Comet Drop scores of the careful and the clumsy player
+var looks: Array = []
+var thumb := Vector2.ZERO
+var promised := Vector3.ZERO
+var marker_error := 0.0
 
 
 func _initialize() -> void:
@@ -206,6 +212,7 @@ func _rush() -> void:
 		if game.gems_got < 5:
 			_problem("too few gems in Gem Rush")
 		phase = "comet"
+		last_state = "play"
 		game.hud.chosen.emit("players", 2)
 		game.hud.chosen.emit("party_comet", 0)
 		game.hud.chosen.emit("turn", 0)
@@ -218,30 +225,60 @@ func _rush() -> void:
 	_push(((nearest - p) * 2.0).limit_length(6.0))
 
 
+## Player 1 steers carefully. Player 2 is clumsy: looks at the landing marker only twice a second, reacts
+## a fifth of a second late, and pushes the stick either half way or all the way.
 func _comet() -> void:
-	var ball = game.ball
+	var careful: bool = game.party["turn"] == 0
 	if game.state == "over":
-		print("comet turn done, scores %s" % [game.party["scores"]])
+		var player: int = 1 if game.party["turn"] == 0 else 0
+		turns[player].append(game.comet_score if last_state == "finished" else 0)
+		last_state = "play"
+		looks.clear()
+		thumb = Vector2.ZERO
 		if game.party["round"] < 3:
 			game.hud.chosen.emit("turn", 0)
 			return
-		if game.party["scores"].max() < 100:
-			_problem("Comet Drop scores are too low")
+		comet_games += 1
+		if comet_games < 6:
+			game.hud.chosen.emit("party_comet", 0)
+			game.hud.chosen.emit("turn", 0)
+			return
+		print("comet turn scores: careful %s, clumsy %s" % turns)
+		print("comet turn: marker was off by at most %.1f" % marker_error)
+		if turns[0].min() < 25 or turns[1].count(0) > 1:
+			_problem("the Comet Drop target is too hard to reach")
+		if marker_error > 2.0:
+			_problem("the Comet Drop marker is wrong")
 		phase = "endless"
 		game.hud.chosen.emit("title", 0)
 		game.play_endless()
 		return
+	if game.state == "finished" and last_state == "play":
+		last_state = "finished"
+		marker_error = maxf(marker_error, game.ball.global_position.distance_to(promised))
 	if game.state != "play":
 		return
 	if game.landed:
-		_push(Vector3.ZERO)
+		game.stick = Vector2.ZERO
 	elif game._in_flight():
-		var way: Vector3 = game.target.position - ball.global_position
-		var rise: float = ball.linear_velocity.y
-		var time: float = (rise + sqrt(maxf(0.0, rise * rise - 2.0 * game.FLIGHT_GRAVITY * way.y))) / game.FLIGHT_GRAVITY
-		_push((way + Vector3(0, 0, 6)) / maxf(time, 0.3), 11.0)
+		game.touch_id = 0
+		var spot: Vector3 = game.landing_spot()
+		var off: Vector3 = game.target.position - spot
+		promised = spot
+		if careful:
+			game.stick = Vector2(off.x, off.z).limit_length(4.0) / 4.0
+		else:
+			looks.append(off)
+			if looks.size() % 30 == 13:
+				var seen: Vector3 = looks[looks.size() - 13]
+				thumb = Vector2(_nudge(seen.x), _nudge(seen.z))
+			game.stick = thumb.limit_length(1.0)
 	else:
 		_follow(40.0)
+
+
+func _nudge(off: float) -> float:
+	return 0.0 if absf(off) < 2.0 else signf(off) * (0.5 if absf(off) < 8.0 else 1.0)
 
 
 ## Endless can't be cleared; it has to be playable for a good distance over a few random tracks.

@@ -23,7 +23,10 @@ const RUSH_GEMS := 6
 const PARTY_RUSH_TIME := 25.0
 const PARTY_ROUNDS := 3
 const FLIGHT_GRAVITY := 12.0
-const FLIGHT_STEER := 11.0
+const FLIGHT_SINK := 6.0         # fastest fall while gliding
+const FLIGHT_SPEED := 18.0       # forward speed with the stick let go
+const FLIGHT_REACH := Vector2(12.0, 9.0)   # how much the stick changes sideways and forward speed
+const TARGET_GRIP := 5.0
 const TARGET_RINGS := [[13.0, Color("35e8ff"), 10], [9.0, Color("5dff7a"), 25], [5.0, Color("ffd23d"), 50], [1.8, Color("ff2d95"), 100]]
 
 var mode: String = "title"      # title, course, rush, endless, comet
@@ -76,6 +79,8 @@ var party: Dictionary = {}          # empty, or {event, players, round, turn, sc
 var party_players: int = 2
 var wings: Node3D
 var target: Node3D
+var marker: MeshInstance3D          # where the ball will stop if the stick is let go now
+var marker_material: StandardMaterial3D
 var wind: float = 0.0
 var landed: bool = false
 var comet_score: int = 0
@@ -229,6 +234,16 @@ func play_comet() -> void:
 	var lip := builder.track.place(Vector2(builder.track.length(), 0)).origin
 	var spot := lip + Vector3(luck.randf_range(-14.0, 14.0), -9.0, -luck.randf_range(62.0, 84.0))
 	target = builder.add_target(spot, TARGET_RINGS)
+	var hoop := TorusMesh.new()
+	hoop.outer_radius = 1.5
+	hoop.inner_radius = 1.05
+	marker_material = Builder.glow_material(Color.WHITE)
+	marker_material.no_depth_test = true
+	hoop.material = marker_material
+	marker = MeshInstance3D.new()
+	marker.mesh = hoop
+	marker.visible = false
+	level_root.add_child(marker)
 	for i in 3:                                        # gems to pick up on the way, worth 10 each
 		var t := 0.25 + i * 0.22
 		builder.add_gem(lip.lerp(spot, t) + Vector3(luck.randf_range(-4.0, 4.0), 11.0 * (1.0 - pow(2.0 * t - 0.9, 2)), 0))
@@ -239,7 +254,7 @@ func play_comet() -> void:
 
 func _party_hint() -> String:
 	if party["event"] == "party_comet":
-		return "Stop on the bullseye for 100.\nGems in the air are worth 10."
+		return "Steer the white ring onto the bullseye, then let go.\nBullseye 100, gems in the air 10."
 	return "Grab gems! A fall costs 3 seconds."
 
 
@@ -535,13 +550,41 @@ func _in_flight() -> bool:
 	return mode == "comet" and state == "play" and not landed and near["d"] > builder.track.length() - 1.0
 
 
+## Gliding: the stick sets the speed, and letting go brings the ball back to a straight, steady glide.
+func _flight_pull(velocity: Vector3, push: Vector3) -> Vector3:
+	var wanted := Vector3(push.x * FLIGHT_REACH.x + wind, 0, push.z * FLIGHT_REACH.y - FLIGHT_SPEED)
+	var pull := (wanted - velocity) * 2.0
+	pull.y = -FLIGHT_GRAVITY if velocity.y > -FLIGHT_SINK else (-FLIGHT_SINK - velocity.y) * 5.0
+	return pull
+
+
+## Where the ball will come to rest on the target's level if the stick is let go now.
+func landing_spot() -> Vector3:
+	const STEP := 0.05
+	var at := ball.global_position
+	var velocity := ball.linear_velocity
+	for i in 200:
+		velocity += (_flight_pull(velocity, Vector3.ZERO) - velocity * 0.15) * STEP
+		at += velocity * STEP
+		if at.y < target.position.y + BALL_RADIUS:
+			break
+	at += Vector3(velocity.x, 0, velocity.z) / TARGET_GRIP
+	at.y = target.position.y + 0.3
+	return at
+
+
 func _update_comet() -> void:
 	wings.visible = _in_flight()
+	marker.visible = _in_flight()
+	if marker.visible:
+		marker.position = landing_spot()
+		var off := marker.position.distance_to(target.position)
+		marker_material.albedo_color = Color.WHITE if off < TARGET_RINGS[0][0] else Color("ff5b2e")
 	if not landed:
 		if _in_flight() and ball.get_contact_count() > 0 and ball.global_position.y < target.position.y + 2.0:
 			landed = true
 			state_timer = 0.0
-			ball.linear_damp = 2.6                     # the target is grippy
+			ball.linear_damp = TARGET_GRIP             # the target is grippy
 			ball.angular_damp = 4.0
 			sounds["bumper"].play()
 			_thump(1.0)
@@ -763,7 +806,7 @@ func _physics_process(delta: float) -> void:
 	var push := Vector3(tilt.x, 0, tilt.y).rotated(Vector3.UP, -cam_heading)
 	var force := (push * TILT_STRENGTH + Vector3.DOWN) * GRAVITY
 	if _in_flight():
-		force = push * FLIGHT_STEER + Vector3(wind, -FLIGHT_GRAVITY, 0)
+		force = _flight_pull(ball.linear_velocity, push)
 	if state != "finished" and state != "over":   # the ball floats to a stop behind the result screen
 		ball.apply_central_force(force * ball.mass)
 	if mode == "endless" and state == "play" and not ball.placing:
@@ -876,7 +919,7 @@ func _move_camera(delta: float) -> void:
 	var turn := Basis(Vector3.UP, -cam_heading)
 	var offset := CAMERA_OFFSET
 	if _in_flight():
-		offset = Vector3(0, 5.5, 7.5)                  # high enough to see the target
+		offset = Vector3(0, 7.0, 8.0)                  # high enough to see the target
 	camera.global_position = camera.global_position.lerp(at + turn * offset, clampf(delta * 9.0, 0.0, 1.0))
 	camera.look_at(at + turn * Vector3(0, 0.6, -2.0))
 	camera.rotate_object_local(Vector3(0, 0, 1), tilt.x * 0.26)
