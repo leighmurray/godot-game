@@ -19,6 +19,12 @@ var _gaps: Array = []            # milliseconds between recent frames
 var _settled := 0.0              # speed at which lowering stopped helping; 0 = still looking
 
 
+## Edge smoothing takes a third of the frame on a phone, whose pixels are too small to need it.
+func _ready() -> void:
+	if OS.has_feature("web") and float(JavaScriptBridge.eval("window.devicePixelRatio || 1")) >= 2.0:
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+
+
 func _process(delta: float) -> void:
 	var tick := Time.get_ticks_usec()
 	_gaps.append((tick - _last_tick) / 1000.0)
@@ -49,7 +55,12 @@ func _process(delta: float) -> void:
 		if fps < _settled * 0.75:                      # much slower than when we settled: look again
 			_settled = 0.0
 		return
-	var lowest := 0.7 if fps >= SMOOTH else 0.4
+	# The smoother it already runs, the less sharpness is worth giving up for more.
+	var lowest := 0.4
+	if fps >= 80.0:
+		lowest = 0.85
+	elif fps >= SMOOTH:
+		lowest = 0.7
 	if fps < screen_hz * ENOUGH and scale - STEP >= lowest - 0.001:
 		_before = fps
 		_set_scale(scale - STEP)
@@ -67,14 +78,15 @@ func _restart() -> void:
 	_skip = true
 
 
-## Frames can only be shown when the screen refreshes, so the quicker frames are one refresh apart.
+## Frames can only be shown when the screen refreshes, so the quickest frames are one refresh apart.
+## A busy stretch can hide a fast screen, so the highest speed seen counts.
 func _find_screen_hz() -> void:
 	if _gaps.size() >= 20:
 		_gaps.sort()
-		var gap: float = _gaps[_gaps.size() / 4]
-		for hz in [60.0, 90.0, 120.0, 144.0]:
+		var gap: float = _gaps[_gaps.size() / 6]
+		for hz in [60.0, 90.0, 120.0]:
 			if 1000.0 / gap < hz * 1.12:
-				screen_hz = hz
+				screen_hz = maxf(screen_hz, hz)
 				break
 	_gaps.clear()
 
@@ -86,12 +98,14 @@ func speed_test(environment: Environment, abyss: Node3D, course: Node3D) -> Arra
 	var viewport := get_viewport()
 	var lines: Array = []
 	viewport.scaling_3d_scale = 1.4
-	for what in ["everything on", "no glow", "no edge smoothing", "no sky", "no far grid", "no course", "all of it off"]:
+	for what in ["everything on", "no glow", "with edge smoothing", "no sky", "no far grid", "no course", "all of it off"]:
 		var all: bool = what == "all of it off"
 		var sky := environment.background_mode
 		var msaa := viewport.msaa_3d
 		environment.glow_enabled = not (all or what == "no glow")
-		if all or what == "no edge smoothing":
+		if what == "with edge smoothing":
+			viewport.msaa_3d = Viewport.MSAA_2X
+		elif all:
 			viewport.msaa_3d = Viewport.MSAA_DISABLED
 		if all or what == "no sky":
 			environment.background_mode = Environment.BG_COLOR
