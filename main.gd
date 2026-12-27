@@ -254,7 +254,7 @@ func play_comet() -> void:
 
 func _party_hint() -> String:
 	if party["event"] == "party_comet":
-		return "Steer the white ring onto the bullseye, then let go.\nBullseye 100, gems in the air 10."
+		return "The ring shows where you will stop.\nSteer it onto the bullseye, then let go.\nBullseye 100, gems 10."
 	return "Grab gems! A fall costs 3 seconds."
 
 
@@ -579,6 +579,7 @@ func _update_comet() -> void:
 	marker.visible = _in_flight()
 	if marker.visible:
 		marker.position = landing_spot()
+		marker.scale = Vector3.ONE * maxf(1.0, marker.position.distance_to(camera.global_position) / 28.0)   # easy to see from afar
 		var off := marker.position.distance_to(target.position)
 		marker_material.albedo_color = Color.WHITE if off < TARGET_RINGS[0][0] else Color("ff5b2e")
 	if not landed:
