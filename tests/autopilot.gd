@@ -1,41 +1,24 @@
 extends SceneTree
-## Plays every course with the same stick input a player has, and fails if one can't be cleared.
-## Between courses it waits on the result screen and then presses the real "next" action, and it falls
-## off once on purpose with a finger held down, to check that every start is a clean one.
-## Then plays a round of Gem Rush and a stretch of Endless.
+## Plays the whole game with the same stick input a player has, and fails if something can't be done:
+## a fall with a finger held down, every course, every shortcut pad, Gem Rush, a two-player Comet Drop, Endless.
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tests/autopilot.gd
 
-const MAX_FRAMES := 60 * 700
-# Waypoints are (x, z). {"ride"} waits at a point for a moving platform, boards it and crosses.
-# {"cross"} does the same for one that slides sideways. {"dash"} holds full tilt. {"jump"} uses a jump pad.
-# {"spin"} waits for a bar to pass, then circles its hub in the same direction the bar turns.
-const ROUTES := [
-	[Vector2(0, -35)],
-	[Vector2(0, -12), Vector2(12, -12), Vector2(12, -29), Vector2(1, -29), Vector2(0, -32), Vector2(0, -38)],
-	[Vector2(0, -23.3), {"ride": 0, "wait": Vector2(0, -23.3)}, Vector2(0, -47)],
-	[Vector2(0, -9), Vector2(2.2, -13), Vector2(0, -17), Vector2(2.2, -21), Vector2(0, -25), Vector2(0, -38)],
-	[Vector2(0, -6.1), {"spin": 0}, Vector2(0, -17.5), Vector2(0, -24.1), {"spin": 1}, Vector2(0, -35.5), Vector2(0, -42)],
-	[Vector2(0, -4), Vector2(0, -19.5), Vector2(14.5, -19.5), Vector2(14.5, -20.3), {"ride": 0, "wait": Vector2(14.5, -20.3)},
-		Vector2(14.5, -38.5), Vector2(14.5, -56)],
-	[{"jump": Vector2(0, -9.5), "land": -17.0}, {"jump": Vector2(0, -25.5), "land": -32.0}, Vector2(0, -43)],
-	[Vector2(0, -11.25), Vector2(5, -11.25), Vector2(5, -27)],
-	[{"dash": -30.0}, {"jump": Vector2(0, -38), "land": -50.0}, Vector2(0, -71)],
-	[Vector2(0, -4), {"cross": 0, "wait": Vector2(0, -4)}, Vector2(0, -12), {"cross": 1, "wait": Vector2(0, -12)}, Vector2(0, -26)],
-	[Vector2(0, -17), Vector2(14.5, -17), Vector2(14.5, -35)],
-	[{"jump": Vector2(0, -9.5), "land": -17.0}, Vector2(0, -21.1), {"spin": 0}, Vector2(0, -31.5), Vector2(0, -43), Vector2(2.3, -46.5), Vector2(0, -50), Vector2(0, -55)],
-]
+const MAX_FRAMES := 60 * 1800
+const SPEEDS := [11.0, 9.0, 12.0, 13.0, 9.0, 6.0, 8.0, 8.0, 3.6, 8.0, 7.0, 9.0]
+const TRIES := [1.0, 0.8, 1.2, 0.65, 1.1, 0.9, 1.35, 0.55]     # speed changes after each fall
 
 var game
-var step: int = 0
-var boarded: bool = false
-var boarded_at: float = 0.0
-var frames: int = 0
-var falls: int = 0
-var last_state: String = "play"
-var cleared: Array = []
-var waiting: int = 0           # frames spent on the result screen
-var settling: int = 0          # frames left in which the ball must rest at the start
-var fall_test: String = "todo"
+var phase := "fall"            # fall, courses, shots, rush, comet, endless
+var frames := 0
+var falls := 0
+var last_state := "play"
+var problems: Array = []
+var waiting := 0               # frames spent on the result screen
+var settling := 0              # frames left in which the ball must rest at the start
+var fall_step := 0
+var shot_index := -1
+var shot_frames := 0
+var runs: Array = []
 
 
 func _initialize() -> void:
@@ -45,14 +28,66 @@ func _initialize() -> void:
 
 ## Menu presses arrive outside the physics step in the real game, so they do here too.
 func _process(_delta: float) -> bool:
-	if game.mode == "course" and game.state == "over":
+	if phase == "courses" and game.state == "over":
 		waiting += 1
-		if waiting == 180:
-			game.hud.chosen.emit("rush" if game.level_index == ROUTES.size() - 1 else "next", 0)
-			waiting = 0
-			settling = 45
+		if waiting == 150:
+			_next_course("next")
 	return false
 
+
+func _next_course(how: String) -> void:
+	waiting = 0
+	falls = 0
+	if game.level_index == SPEEDS.size() - 1:
+		phase = "shots"
+		game.play_course(0)
+		return
+	if how == "next":
+		game.hud.chosen.emit("next", 0)
+	else:
+		game.play_course(game.level_index + 1)
+	settling = 45
+
+
+func _problem(text: String) -> void:
+	problems.append(text)
+	print("PROBLEM: " + text)
+
+
+func _physics_process(_delta: float) -> bool:
+	frames += 1
+	if frames == 3:
+		game.play_course(0)
+	if frames < 5:
+		return false
+	if frames > MAX_FRAMES:
+		_problem("ran out of time in phase %s, course %d, at %s" % [phase, game.level_index + 1, game.near["d"]])
+		return _finish()
+	if settling > 0:
+		settling -= 1
+		last_state = "play"
+		var off: Vector3 = game.ball.global_position - game.start_pos
+		if game.state != "play" or Vector2(off.x, off.z).length() > 0.3 or absf(off.y) > 1.0:
+			_problem("bad start on course %d: %s, off by %s" % [game.level_index + 1, game.state, off])
+			settling = 0
+		return false
+	match phase:
+		"fall": _fall()
+		"courses": _course()
+		"shots": _shots()
+		"rush": _rush()
+		"comet": _comet()
+		"endless": return _endless()
+	return false
+
+
+func _finish() -> bool:
+	print("AUTOPILOT PASS" if problems.is_empty() else "AUTOPILOT FAIL: %d problems" % problems.size())
+	quit(0 if problems.is_empty() else 1)
+	return true
+
+
+# ---------------------------------------------------------------- steering
 
 func _finger(kind: String, at: Vector2) -> void:
 	var event: InputEvent
@@ -66,199 +101,155 @@ func _finger(kind: String, at: Vector2) -> void:
 	game._input(event)
 
 
-## False (and quits) if the ball is not resting at the start of the course.
-func _settled() -> bool:
-	settling -= 1
-	var off: Vector3 = game.ball.global_position - game.start_pos
-	if game.state == "play" and Vector2(off.x, off.z).length() < 0.2 and absf(off.y) < 1.0:
-		return true
-	print("AUTOPILOT FAIL: bad start on course %d, state %s, ball %s" % [game.level_index + 1, game.state, game.ball.global_position])
-	quit(1)
-	return false
+## Tilts so that the ball takes on the wanted ground speed.
+func _push(want: Vector3, strength := 18.0) -> void:
+	var miss: Vector3 = want - game.ball.linear_velocity
+	miss.y = 0.0
+	var stick := (miss * 4.0 / strength).rotated(Vector3.UP, game.cam_heading)
+	game.touch_id = 0
+	game.stick = Vector2(stick.x, stick.z).limit_length(1.0)
 
 
-func _physics_process(_delta: float) -> bool:
-	frames += 1
-	if frames == 3:
-		game.play_course(int(OS.get_environment("COURSE")) if OS.has_environment("COURSE") else 0)
-	if frames < 5:
-		return false
-	if frames > MAX_FRAMES or falls > 8:
-		print("AUTOPILOT FAIL: stuck on course %d, step %d, ball %s" % [game.level_index + 1, step, game.ball.global_position])
-		quit(1)
-		return true
-	if game.mode == "rush":
-		_rush()
-		return false
-	if game.mode == "endless":
-		return _endless()
-	if settling > 0:
-		last_state = "play"
-		return not _settled()
-	if fall_test != "done":
-		if fall_test == "todo":
-			_finger("down", Vector2(360, 900))
-			_finger("drag", Vector2(470, 900))
-			fall_test = "falling"
-		elif fall_test == "falling" and game.state == "fell":
-			fall_test = "fell"
-		elif fall_test == "fell" and game.state == "play" and not game.ball.placing:
-			settling = 45                                  # the finger is still down
-			fall_test = "back"
-		elif fall_test == "back":
-			_finger("up", Vector2(470, 900))
-			print("respawn with a finger held down: ok")
-			fall_test = "done"
-		return false
+func _follow(speed: float) -> void:
+	var track = game.builder.track
+	var d: float = game.near["d"]
+	var p: Vector3 = game.ball.global_position
+	var flat := Vector2(game.ball.linear_velocity.x, game.ball.linear_velocity.z).length()
+	var lane := 0.0
+	if game.mode == "course":
+		for dish in game.Data.COURSES[game.level_index].get("dishes", []):
+			if absf(d + 2.0 - dish["at"]) < dish["hole"] + 6.0:
+				lane = dish["hole"] + 3.4
+		for slide in game.builder.movers:
+			var ahead: float = slide["d"] - d
+			if ahead > -1.0 and ahead < 9.0:
+				var then: float = game.clock + maxf(ahead, 0.0) / maxf(flat, 2.0)
+				lane = 2.6 * signf(cos((then / slide["period"] + slide["phase"]) * TAU))
+	var aim: Vector3 = track.place(Vector2(minf(d + 2.2 + flat * 0.22, track.length()), lane)).origin
+	var way := aim - p
+	way.y = 0.0
+	_push(way.normalized() * speed)
+
+
+# ---------------------------------------------------------------- phases
+
+func _fall() -> void:
+	if fall_step == 0:
+		_finger("down", Vector2(360, 900))
+		_finger("drag", Vector2(470, 900))
+		fall_step = 1
+	elif fall_step == 1 and game.state == "fell":
+		fall_step = 2
+	elif fall_step == 2 and game.state == "play" and not game.ball.placing:
+		settling = 45                                  # the finger is still down
+		fall_step = 3
+	elif fall_step == 3:
+		_finger("up", Vector2(470, 900))
+		print("respawn with a finger held down: ok")
+		phase = "courses"
+
+
+func _course() -> void:
 	if game.state != last_state:
 		last_state = game.state
 		if last_state == "over":
-			cleared.append(game.level_index)
-			print("cleared course %d with %.1fs left, %d gems, %d falls so far" % [game.level_index + 1, game.time_left, game.gems_got, falls])
-		elif last_state == "fell":
+			print("cleared course %d in %.1fs after %d falls, %d of %d gems" % [game.level_index + 1, game.Data.COURSES[game.level_index]["time"] - game.time_left, falls, game.gems_got, game.gems_total])
+		elif last_state == "fell" or last_state == "timeout":
 			falls += 1
-			print("fell on course %d at step %d, %s, clock %.1f" % [game.level_index + 1, step, game.ball.global_position, game.clock])
-		step = 0
-		boarded = false
+			print("%s on course %d at %.0f, speed %.1f, clock %.1f" % ["fell on" if last_state == "fell" else "timeout, fell on", game.level_index + 1, game.near["d"], game.cam_speed, game.clock])
+			if falls >= TRIES.size() or last_state == "timeout":
+				_problem("course %d not cleared" % (game.level_index + 1))
+				_next_course("skip")
+				return
 	if game.state == "play":
-		_steer()
-	return false
+		_follow(SPEEDS[game.level_index] * TRIES[falls])
 
 
-func _push(want: Vector2) -> void:
-	var v := Vector2(game.ball.linear_velocity.x, game.ball.linear_velocity.z)
-	game.touch_id = 0
-	game.stick = ((want - v) * 4.0 / (game.GRAVITY * game.TILT_STRENGTH)).limit_length(1.0)
+## Puts the ball on each gold pad and checks that it comes down where it should.
+func _shots() -> void:
+	var shots: Array = game.builder.shots
+	if shot_index >= 0 and shot_index < shots.size():
+		shot_frames += 1
+		var shot: Dictionary = shots[shot_index]
+		game.touch_id = 0
+		game.stick = Vector2.ZERO
+		if shot_frames == 1:
+			game.ball.place_at(shot["from"] + Vector3(0, 0.6, 0))
+			return
+		if shot_frames < 30 or (game.ball.get_contact_count() == 0 and shot_frames < 240):
+			return
+		var miss: float = game.ball.global_position.distance_to(shot["to"])
+		print("shot on course %d lands %.1f from its mark" % [game.level_index + 1, miss])
+		if miss > 3.0:
+			_problem("shot on course %d misses by %.1f" % [game.level_index + 1, miss])
+	shot_index += 1
+	shot_frames = 0
+	if shot_index >= shots.size():
+		shot_index = -1
+		if game.level_index == SPEEDS.size() - 1:
+			phase = "rush"
+			game.play_rush()
+		else:
+			game.play_course(game.level_index + 1)
 
 
 func _rush() -> void:
 	if game.state == "over":
 		print("gem rush: %d gems" % game.gems_got)
-		if game.gems_got < 3:
-			quit(1)
+		if game.gems_got < 5:
+			_problem("too few gems in Gem Rush")
+		phase = "comet"
+		game.hud.chosen.emit("players", 2)
+		game.hud.chosen.emit("party_comet", 0)
+		game.hud.chosen.emit("turn", 0)
+		return
+	var p: Vector3 = game.ball.global_position
+	var nearest := Vector3(INF, 0, 0)
+	for gem in get_nodes_in_group("gems"):
+		if p.distance_to(gem.position) < p.distance_to(nearest) or nearest.x == INF:
+			nearest = gem.position
+	_push(((nearest - p) * 2.0).limit_length(6.0))
+
+
+func _comet() -> void:
+	var ball = game.ball
+	if game.state == "over":
+		print("comet turn done, scores %s" % [game.party["scores"]])
+		if game.party["round"] < 3:
+			game.hud.chosen.emit("turn", 0)
+			return
+		if game.party["scores"].max() < 100:
+			_problem("Comet Drop scores are too low")
+		phase = "endless"
+		game.hud.chosen.emit("title", 0)
 		game.play_endless()
 		return
-	var p := Vector2(game.ball.global_position.x, game.ball.global_position.z)
-	var nearest := Vector2.ZERO
-	for gem in get_nodes_in_group("gems"):
-		var at := Vector2(gem.position.x, gem.position.z)
-		if nearest == Vector2.ZERO or p.distance_to(at) < p.distance_to(nearest):
-			nearest = at
-	_push(((nearest - p) * 2.0).limit_length(5.0))
+	if game.state != "play":
+		return
+	if game.landed:
+		_push(Vector3.ZERO)
+	elif game._in_flight():
+		var way: Vector3 = game.target.position - ball.global_position
+		var rise: float = ball.linear_velocity.y
+		var time: float = (rise + sqrt(maxf(0.0, rise * rise - 2.0 * game.FLIGHT_GRAVITY * way.y))) / game.FLIGHT_GRAVITY
+		_push((way + Vector3(0, 0, 6)) / maxf(time, 0.3), 11.0)
+	else:
+		_follow(40.0)
 
 
 ## Endless can't be cleared; it has to be playable for a good distance over a few random tracks.
-var runs: Array = []
-
 func _endless() -> bool:
-	var p := Vector2(game.ball.global_position.x, game.ball.global_position.z)
-	if game.state != "play" or game.farthest_z < -700.0:
-		if game.state != "play" and game.state != "over":
-			return false
-		runs.append(roundi(-game.farthest_z))
-		if runs.size() < 5:
-			game.play_endless()
-			return false
-		print("endless runs: %s m" % [runs])
-		runs.sort()
-		print("AUTOPILOT PASS" if runs[2] >= 150 else "AUTOPILOT FAIL: endless runs are too short")
-		quit(0 if runs[2] >= 150 else 1)
-		return true
-	if game.ball.get_contact_count() == 0 and absf(game.ball.linear_velocity.y) > 1.0:
-		_push(Vector2(game.ball.linear_velocity.x, game.ball.linear_velocity.z) * Vector2(0, 1))
+	if game.state == "play" and game.farthest < 1200.0:
+		_follow(9.0 + game.farthest * 0.004)
 		return false
-	var here: Dictionary = game.pieces[0]
-	var after: Dictionary = game.planned
-	for i in game.pieces.size():
-		if p.y <= game.pieces[i]["near"] and p.y > game.pieces[i]["far"]:
-			here = game.pieces[i]
-			after = game.pieces[i + 1] if i + 1 < game.pieces.size() else game.planned
-	# Line up with the next section before crossing to it.
-	var aim: float = here["x"]
-	if p.y - here["far"] < 4.5:
-		var room: float = here["width"] * 0.5 - 0.8
-		aim = clampf(after["x"], here["x"] - room, here["x"] + room)
-	var off := absf(aim - p.x)
-	_push(Vector2(clampf((aim - p.x) * 3.0, -5.0, 5.0), -7.0 if off < 0.5 else -2.5))
-	return false
-
-
-func _steer() -> void:
-	var route: Array = ROUTES[game.level_index]
-	var p := Vector2(game.ball.global_position.x, game.ball.global_position.z)
-	var target := Vector2.ZERO
-	var carry := Vector2.ZERO
-	var top_speed := 5.0
-	if route[step] is Dictionary and route[step].has("dash"):
-		game.touch_id = 0
-		game.stick = Vector2(0, -1)
-		if p.y < route[step]["dash"]:
-			step += 1
-		return
-	if route[step] is Dictionary and route[step].has("jump"):
-		if game.ball.linear_velocity.y > 6.0:
-			boarded = true
-		if boarded:
-			game.stick = Vector2.ZERO
-			if game.ball.get_contact_count() > 0 and p.y < route[step]["land"]:
-				step += 1
-				boarded = false
-			return
-		target = route[step]["jump"]
-	elif route[step] is Dictionary and route[step].has("cross"):
-		var slider: Dictionary = game.builder.movers[route[step]["cross"]]
-		var at := Vector2(slider["body"].position.x, slider["body"].position.z)
-		var angle: float = game.clock * TAU / slider["period"]
-		carry = Vector2((slider["b"].x - slider["a"].x) * 0.5 * TAU / slider["period"] * sin(angle), 0)
-		target = route[step]["wait"]
-		if not boarded:
-			if absf(at.x) < 2.0 and at.x * carry.x < 0.0 and p.distance_to(target) < 0.5:
-				boarded = true
-				boarded_at = game.clock
-			else:
-				carry = Vector2.ZERO
-		if boarded:
-			target = at
-			if game.clock - boarded_at > 1.0 and absf(at.x) < 1.2 and p.distance_to(at) < 1.0:
-				step += 1
-				boarded = false
-	elif route[step] is Dictionary and route[step].has("ride"):
-		var mover: Dictionary = game.builder.movers[route[step]["ride"]]
-		var at := Vector2(mover["body"].position.x, mover["body"].position.z)
-		var travel := Vector2(mover["b"].x - mover["a"].x, mover["b"].z - mover["a"].z)
-		var angle: float = game.clock * TAU / mover["period"]
-		var velocity: Vector2 = travel * 0.5 * TAU / mover["period"] * sin(angle)
-		var phase := 0.5 - 0.5 * cos(angle)
-		if not boarded and phase < 0.06 and sin(angle) < 0.1 and p.distance_to(route[step]["wait"]) < 0.5:
-			boarded = true
-		if boarded:
-			target = at
-			carry = velocity
-			if phase > 0.95 and p.distance_to(at) < 1.5:
-				step += 1
-				boarded = false
-		else:
-			target = route[step]["wait"]
-	elif route[step] is Dictionary:
-		var spinner: Dictionary = game.builder.spinners[route[step]["spin"]]
-		var hub := Vector2(spinner["body"].position.x, spinner["body"].position.z)
-		var turn := -signf(spinner["speed"])
-		var angle := (p - hub).angle()
-		if not boarded:
-			target = hub + Vector2(0, 4.9)
-			var ahead := fposmod(turn * (-spinner["body"].rotation.y - angle), PI)
-			if ahead > 2.2 and ahead < 2.7 and p.distance_to(target) < 0.5:
-				boarded = true
-		if boarded:
-			top_speed = 6.0
-			target = hub + Vector2.from_angle(angle + turn * 0.6) * 3.4
-			carry = Vector2.from_angle(angle + turn * PI * 0.5) * 2.5
-			if p.y < hub.y - 2.9:
-				step += 1
-				boarded = false
-	else:
-		target = route[step]
-		if p.distance_to(target) < 0.4 and step < route.size() - 1:
-			step += 1
-	var want := ((target - p) * 2.0).limit_length(top_speed) + carry
-	_push(want)
+	if game.state == "fell" or game.state == "finished":
+		return false
+	runs.append(roundi(game.farthest))
+	if runs.size() < 7:
+		game.play_endless()
+		return false
+	print("endless runs: %s m" % [runs])
+	runs.sort()
+	if runs[3] < 150:
+		_problem("endless runs are too short")
+	return _finish()

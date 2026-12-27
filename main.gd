@@ -10,17 +10,23 @@ const Ball := preload("res://ball.gd")
 
 const BALL_RADIUS := 0.5
 const GRAVITY := 30.0
-const TILT_STRENGTH := 0.5      # sideways pull at full tilt, as a fraction of gravity
-const FALL_DEPTH := 14.0
+const TILT_STRENGTH := 0.6      # sideways pull at full tilt, as a fraction of gravity
+const FALL_DEPTH := 6.0          # how far below the nearest floor counts as fallen
 const STICK_RADIUS := 110.0
-const CAMERA_OFFSET := Vector3(0, 4.0, 6.6)
+const CAMERA_OFFSET := Vector3(0, 3.7, 6.2)
+const CAMERA_TURN := 2.4         # how fast the camera swings round behind the ball, radians a second
 const BUMPER_KICK := 9.0
 const SAVE_PATH := "user://save.cfg"
 const LOCK_COURSES := false     # true makes players open the courses one by one
 const RUSH_TIME := 60.0
 const RUSH_GEMS := 6
+const PARTY_RUSH_TIME := 25.0
+const PARTY_ROUNDS := 3
+const FLIGHT_GRAVITY := 12.0
+const FLIGHT_STEER := 11.0
+const TARGET_RINGS := [[13.0, Color("35e8ff"), 10], [9.0, Color("5dff7a"), 25], [5.0, Color("ffd23d"), 50], [1.8, Color("ff2d95"), 100]]
 
-var mode: String = "title"      # title, course, rush, endless
+var mode: String = "title"      # title, course, rush, endless, comet
 var state: String = "play"      # play, fell, finished, timeout
 var state_timer: float = 0.0
 var clock: float = 0.0
@@ -52,12 +58,27 @@ var touch_origin: Vector2 = Vector2.ZERO
 var touch_at: Vector2 = Vector2.ZERO
 var keys_held: bool = false         # keys still down from before a respawn are ignored
 
+# Where the ball is on the track
+var near: Dictionary = {}           # the nearest track sample
+var cam_heading: float = 0.0        # the way the camera faces; "up" on the stick means this way
+var cam_speed: float = 0.0
+var shake: float = 0.0
+var last_velocity: Vector3 = Vector3.ZERO
+
 # Endless mode
-var pieces: Array = []              # built sections: {x, near, far, width, kind, nodes}
-var planned: Dictionary = {}        # the next section, already chosen but not built
+var pieces: Array = []              # {end, nodes}
 var wall: MeshInstance3D
-var wall_z: float = 0.0
-var farthest_z: float = 0.0
+var wall_d: float = 0.0
+var farthest: float = 0.0
+
+# Party mode
+var party: Dictionary = {}          # empty, or {event, players, round, turn, scores}
+var party_players: int = 2
+var wings: Node3D
+var target: Node3D
+var wind: float = 0.0
+var landed: bool = false
+var comet_score: int = 0
 
 # Saved progress
 var stars: Array = []
@@ -102,6 +123,24 @@ func _on_menu(action: String, value: int) -> void:
 			play_rush()
 		"endless":
 			play_endless()
+		"party":
+			party = {}
+			hud.show_party(party_players)
+		"players":
+			party_players = value
+			hud.show_party(party_players)
+		"party_comet", "party_gems":
+			var scores: Array = []
+			scores.resize(party_players)
+			scores.fill(0)
+			party = {"event": action, "players": party_players, "seed": rng.randi(), "round": 0, "turn": 0, "scores": scores}
+			hud.show_turn("Round 1 of %d" % PARTY_ROUNDS, scores, 0, _party_hint())
+		"turn":
+			if party["event"] == "party_comet":
+				play_comet()
+			else:
+				play_rush()
+				time_left = PARTY_RUSH_TIME
 		"retry":
 			match mode:
 				"rush": play_rush()
@@ -109,7 +148,7 @@ func _on_menu(action: String, value: int) -> void:
 				_: play_course(level_index)
 		"pause":
 			if state == "play" or state == "fell":
-				hud.show_pause(muted)
+				hud.show_pause(muted, party.is_empty())
 				get_tree().paused = true
 		"resume":
 			hud.show_play()
@@ -120,7 +159,7 @@ func _on_menu(action: String, value: int) -> void:
 			if mode == "title":
 				hud.show_title(muted, best_rush, best_endless)
 			else:
-				hud.show_pause(muted)
+				hud.show_pause(muted, party.is_empty())
 				get_tree().paused = true
 
 
@@ -128,6 +167,7 @@ func _on_menu(action: String, value: int) -> void:
 func show_title() -> void:
 	_load_level(Data.COURSES[0], 0)
 	mode = "title"
+	party = {}
 	_play_music("music")
 	hud.show_title(muted, best_rush, best_endless)
 
@@ -156,16 +196,15 @@ func play_rush() -> void:
 
 
 func play_endless() -> void:
-	_load_level({"start": Vector3(0, 1, 0), "line": Color("ff5b2e"), "rim": Color("35e8ff"), "boxes": [], "crystals": []}, 2)
+	_load_level({"line": Color("ff5b2e"), "rim": Color("35e8ff"), "gems": [], "track": [{"len": 22.0, "width": 7.0}]}, 2)
 	mode = "endless"
 	pieces.clear()
-	planned = {"x": 0.0, "near": 5.0, "far": -14.0, "width": 7.0, "kind": "plain"}
-	while pieces.size() < 9:
+	farthest = 0.0
+	wall_d = -24.0
+	while builder.track.length() < 110.0:
 		_build_next_piece()
-	wall_z = 22.0
-	farthest_z = 0.0
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(120, 50, 0.5)
+	mesh.size = Vector3(60, 40, 0.5)
 	var material := Builder.glow_material(Color(1.0, 0.05, 0.35, 0.55))
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mesh.material = material
@@ -176,6 +215,49 @@ func play_endless() -> void:
 	hud.title_label.text = "Endless"
 	_play_music("music_fast")
 	hud.show_play()
+
+
+## Party event: down the ramp, off the lip, and glide to a floating target.
+func play_comet() -> void:
+	_load_level(Data.COMET, 0)
+	mode = "comet"
+	landed = false
+	# Everyone gets the same target and wind in a round.
+	var luck := RandomNumberGenerator.new()
+	luck.seed = hash([party.get("round", 0), party.get("seed", 7)])
+	wind = snappedf(luck.randf_range(-3.0, 3.0), 1.0)
+	var lip := builder.track.place(Vector2(builder.track.length(), 0)).origin
+	var spot := lip + Vector3(luck.randf_range(-14.0, 14.0), -9.0, -luck.randf_range(62.0, 84.0))
+	target = builder.add_target(spot, TARGET_RINGS)
+	for i in 3:                                        # gems to pick up on the way, worth 10 each
+		var t := 0.25 + i * 0.22
+		builder.add_gem(lip.lerp(spot, t) + Vector3(luck.randf_range(-4.0, 4.0), 11.0 * (1.0 - pow(2.0 * t - 0.9, 2)), 0))
+	hud.title_label.text = "Player %d" % (int(party.get("turn", 0)) + 1)
+	_play_music("music_fast")
+	hud.show_play()
+
+
+func _party_hint() -> String:
+	if party["event"] == "party_comet":
+		return "Stop on the bullseye for 100.\nGems in the air are worth 10."
+	return "Grab gems! A fall costs 3 seconds."
+
+
+func _finish_turn(points: int) -> void:
+	_set_state("over", "")
+	if party.is_empty():
+		return
+	var player: int = party["turn"]
+	party["scores"][player] += points
+	party["turn"] = (player + 1) % int(party["players"])
+	if party["turn"] == 0:
+		party["round"] += 1
+	if party["round"] < PARTY_ROUNDS:
+		hud.show_turn("Player %d: %d points\nRound %d of %d" % [player + 1, points, int(party["round"]) + 1, PARTY_ROUNDS], party["scores"], party["turn"], _party_hint())
+		return
+	var best: int = party["scores"].max()
+	var winner := "Player %d wins!" % (party["scores"].find(best) + 1) if party["scores"].count(best) == 1 else "It's a draw!"
+	hud.show_turn(winner, party["scores"], -1, "")
 
 
 func _load_level(level: Dictionary, world: int) -> void:
@@ -191,11 +273,13 @@ func _load_level(level: Dictionary, world: int) -> void:
 	sky_material.set_shader_parameter("horizon", look["horizon"])
 	sky_material.set_shader_parameter("haze", look["haze"])
 	abyss_material.set_shader_parameter("tint", look["grid"])
-	gems_total = level["crystals"].size()
+	gems_total = level["gems"].size()
 	gems_got = 0
 	falls = 0
 	clock = 0.0
-	start_pos = level["start"]
+	start_pos = Vector3(0, 0.6, 0)
+	if not builder.track.samples.is_empty():
+		start_pos = builder.track.place(Vector2(3, 0)).origin + Vector3(0, 0.6, 0)
 	touch_id = -1
 	stick = Vector2.ZERO
 	_respawn()
@@ -207,6 +291,12 @@ func _respawn() -> void:
 	robot.rotation.y = 0.0
 	builder.restore_crumbles()
 	camera.global_position = start_pos + CAMERA_OFFSET
+	cam_heading = 0.0
+	cam_speed = 0.0
+	last_velocity = Vector3.ZERO
+	wings.hide()
+	_find_place()
+	landed = false
 	# Start level: a thumb that is still down steers from where it is now.
 	tilt = Vector2.ZERO
 	stick = Vector2.ZERO
@@ -216,8 +306,27 @@ func _respawn() -> void:
 		hud.set_stick(true, touch_origin, stick)
 
 
+## A fall on a course starts it again from scratch, at once.
+func _restart_course() -> void:
+	clock = 0.0
+	gems_got = 0
+	time_left = Data.COURSES[level_index]["time"]
+	for gem in get_tree().get_nodes_in_group("gems"):
+		gem.show()
+	_respawn()
+	_set_state("play", "")
+
+
+func _find_place() -> void:
+	if not builder.track.samples.is_empty():
+		near = builder.track.nearest(ball.global_position)
+	else:
+		near = {"d": 0.0, "pos": Vector3.ZERO}
+
+
 func _set_state(new_state: String, message: String) -> void:
 	state = new_state
+	ball.angular_damp = 0.4
 	ball.linear_damp = 3.0 if new_state in ["finished", "over"] else 0.05
 	state_timer = 0.0
 	hud.message_label.text = message
@@ -229,22 +338,22 @@ func _load_progress() -> void:
 	var file := ConfigFile.new()
 	file.load(SAVE_PATH)                               # a missing file just means a new player
 	for i in Data.COURSES.size():
-		stars.append(int(file.get_value("stars", str(i), 0)))
-		best_times.append(float(file.get_value("times", str(i), 0.0)))
+		stars.append(int(file.get_value("stars_v2", str(i), 0)))
+		best_times.append(float(file.get_value("times_v2", str(i), 0.0)))
 	unlocked = int(file.get_value("game", "unlocked", 0))
-	best_rush = int(file.get_value("game", "rush", 0))
-	best_endless = int(file.get_value("game", "endless", 0))
+	best_rush = int(file.get_value("game", "rush_v2", 0))
+	best_endless = int(file.get_value("game", "endless_v2", 0))
 	muted = bool(file.get_value("game", "muted", false))
 
 
 func _save_progress() -> void:
 	var file := ConfigFile.new()
 	for i in Data.COURSES.size():
-		file.set_value("stars", str(i), stars[i])
-		file.set_value("times", str(i), best_times[i])
+		file.set_value("stars_v2", str(i), stars[i])
+		file.set_value("times_v2", str(i), best_times[i])
 	file.set_value("game", "unlocked", unlocked)
-	file.set_value("game", "rush", best_rush)
-	file.set_value("game", "endless", best_endless)
+	file.set_value("game", "rush_v2", best_rush)
+	file.set_value("game", "endless_v2", best_endless)
 	file.set_value("game", "muted", muted)
 	file.save(SAVE_PATH)
 
@@ -271,6 +380,9 @@ func _show_course_result() -> void:
 
 
 func _show_rush_result() -> void:
+	if not party.is_empty():
+		_finish_turn(gems_got)
+		return
 	var record := gems_got > best_rush
 	best_rush = maxi(best_rush, gems_got)
 	_save_progress()
@@ -288,12 +400,15 @@ func _show_endless_result() -> void:
 # ---------------------------------------------------------------- things the ball touches
 
 func _on_gem_touched(gem: Area3D, body: Node3D) -> void:
-	if body != ball or ball.placing or state != "play" or mode == "title" or gem.is_queued_for_deletion():
+	if body != ball or ball.placing or state != "play" or mode == "title" or gem.is_queued_for_deletion() or not gem.visible:
 		return
 	gems_got += 1
 	sounds["pickup"].pitch_scale = 1.0 + 0.06 * (gems_got % 12)
 	sounds["pickup"].play()
-	gem.queue_free()
+	if mode == "course":
+		gem.hide()                                     # comes back if the course restarts
+	else:
+		gem.queue_free()
 	if mode == "rush":
 		_drop_rush_gem.call_deferred()
 
@@ -304,11 +419,11 @@ func _on_goal_touched(body: Node3D) -> void:
 		_set_state("finished", "Goal!")
 
 
-func _on_pad_touched(body: Node3D, velocity: Vector3, is_jump: bool) -> void:
+func _on_pad_touched(body: Node3D, velocity: Vector3, is_shot: bool) -> void:
 	if body != ball or ball.placing or state != "play":
 		return
 	ball.linear_velocity = velocity
-	sounds["jump" if is_jump else "boost"].play()
+	sounds["jump" if is_shot else "boost"].play()
 
 
 func _on_ball_hit(body: Node) -> void:
@@ -322,6 +437,7 @@ func _on_ball_hit(body: Node) -> void:
 		velocity -= away * velocity.dot(away)
 		ball.linear_velocity = velocity + away * BUMPER_KICK
 		sounds["bumper"].play()
+		_thump(0.5)
 		var tween := body.create_tween()
 		tween.tween_property(body.get_child(1), "scale", Vector3(1.25, 1.1, 1.25), 0.05)
 		tween.tween_property(body.get_child(1), "scale", Vector3.ONE, 0.25)
@@ -331,11 +447,13 @@ func _on_ball_hit(body: Node) -> void:
 
 
 func _drop_rush_gem() -> void:
+	var dish: Dictionary = Data.RUSH["dishes"][0]
 	for attempt in 30:
-		var point := Vector3(rng.randf_range(-9.0, 9.0), 0.9, rng.randf_range(-9.0, 9.0))
+		var flat := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 11.0
+		var point := Vector3(flat.x, 0.9 + float(dish["depth"]) * flat.length_squared() / pow(dish["radius"], 2), flat.y)
 		var clear := point.distance_to(ball.global_position) > 4.0
-		for bumper in Data.RUSH["bumpers"]:
-			clear = clear and Vector2(point.x - bumper.x, point.z - bumper.z).length() > 1.8
+		for post in Data.RUSH["posts"]:
+			clear = clear and flat.distance_to(post) > 1.8
 		for gem in get_tree().get_nodes_in_group("gems"):
 			clear = clear and point.distance_to(gem.position) > 2.0
 		if clear or attempt == 29:
@@ -343,104 +461,103 @@ func _drop_rush_gem() -> void:
 			return
 
 
+## A knock you can see and, on phones that allow it, feel.
+func _thump(strength: float) -> void:
+	shake = maxf(shake, strength)
+	Input.vibrate_handheld(roundi(20 + 40 * strength))
+
+
 # ---------------------------------------------------------------- endless mode
 
 func endless_score() -> int:
-	return maxi(0, roundi(-farthest_z)) + gems_got * 5
-
-
-## Chooses the section after "last". Sections always overlap by at least 2.4 units, so there is a way on.
-func _plan_after(last: Dictionary) -> Dictionary:
-	var distance := absf(last["far"])
-	var hard := clampf(distance / 500.0, 0.0, 1.0)     # 0 at the start, 1 from 500 m
-	var kinds := ["plain", "plain", "bumpers", "narrow", "boost"]
-	if distance > 60.0:
-		kinds.append_array(["jump", "crumble", "bumpers"])
-	if distance > 200.0:
-		kinds.append_array(["jump", "crumble", "narrow"])
-	var kind: String = kinds[rng.randi_range(0, kinds.size() - 1)]
-	if last["kind"] in ["jump", "boost"]:
-		kind = "plain"                                 # always somewhere safe to land
-	var width := 5.0 - hard
-	var length := 10.0
-	var near: float = last["far"]
-	match kind:
-		"narrow":
-			width = 2.5 if hard < 0.5 else 2.0
-			length = 9.0
-		"bumpers":
-			width = 8.0
-			length = 14.0
-		"crumble":
-			width = 2.5
-			length = 7.5
-		"jump":
-			length = 8.0
-	if last["kind"] == "jump":
-		near -= 6.0
-		width = 7.0
-		length = 14.0
-	width = roundf(width * 2.0) / 2.0
-	var room: float = maxf(0.0, (last["width"] + width) * 0.5 - 2.4)
-	if last["kind"] in ["jump", "boost"]:
-		room = 0.0
-	var x: float = last["x"] + roundf(rng.randf_range(-room, room) * 2.0) / 2.0
-	return {"x": x, "near": near, "far": near - length, "width": width, "kind": kind}
-
-
-func _piece_box(piece: Dictionary) -> Array:
-	return [Vector3(piece["x"], -0.5, (piece["near"] + piece["far"]) * 0.5), Vector3(piece["width"], 1, piece["near"] - piece["far"])]
+	return roundi(farthest) + gems_got * 5
 
 
 func _build_next_piece() -> void:
-	var piece := planned
-	planned = _plan_after(piece)
-	var x: float = piece["x"]
-	var near: float = piece["near"]
-	var far: float = piece["far"]
-	var middle := (near + far) * 0.5
-	var nodes: Array = []
-	if piece["kind"] == "crumble":
-		for i in 3:
-			nodes.append(builder.add_crumble(Vector3(x, -0.5, near - 1.25 - i * 2.5)))
-	else:
-		var neighbours: Array = []
-		if planned["kind"] != "crumble":
-			neighbours.append(_piece_box(planned))
-		if not pieces.is_empty() and pieces.back()["kind"] != "crumble":
-			neighbours.append(_piece_box(pieces.back()))
-		nodes.append(builder.add_floor(_piece_box(piece), neighbours))
-	match piece["kind"]:
-		"bumpers":
-			for i in 3:
-				nodes.append(builder.add_bumper(Vector3(x + (2.3 if i % 2 == 0 else -2.3), 0, near - 3.0 - i * 4.0)))
-		"jump":
-			nodes.append(builder.add_pad(Vector3(x, 0, far + 1.5), Vector3(0, 14, -11), true))
-		"boost":
-			nodes.append(builder.add_pad(Vector3(x, 0, middle), Vector3(0, 0, -16), false))
-	if not pieces.is_empty() and piece["kind"] != "boost":
-		var side: float = maxf(0.0, piece["width"] * 0.5 - 1.2)
-		if piece["kind"] == "bumpers":
-			side = 0.6
-		nodes.append(builder.add_gem(Vector3(x + rng.randf_range(-side, side), 0.9, middle)))
-	piece["nodes"] = nodes
-	pieces.append(piece)
+	var track := builder.track
+	var from := track.length()
+	var hard := clampf(from / 700.0, 0.0, 1.0)         # 0 at the start, 1 from 700 m
+	var side := 1.0 if rng.randf() < 0.5 else -1.0
+	if absf(track.heading()) > deg_to_rad(50.0):       # keep heading roughly away from the start
+		side = -signf(track.heading())
+	var kinds := ["turn", "turn", "dip", "waves", "pipe"]
+	if from > 100.0:
+		kinds.append_array(["needle", "ridge", "kick", "kick"])
+	var segments: Array
+	match kinds[rng.randi_range(0, kinds.size() - 1)]:
+		"turn":
+			segments = [{"len": 20.0, "turn": side * rng.randf_range(35.0, 55.0 + 20.0 * hard), "bank": 12.0, "curl": 35.0 - 25.0 * hard, "width": 6.0 - hard, "rise": -1.5}, {"len": 6.0, "curl": 0.0}]
+		"dip":
+			segments = [{"len": 14.0, "rise": -5.0, "width": 6.0 - hard, "curl": 0.0}, {"len": 12.0, "rise": 2.5}, {"len": 6.0}]
+		"waves":
+			segments = [{"len": 24.0, "wave": Vector2(0.8 + 0.8 * hard, 3), "width": 6.0 - hard, "curl": 0.0, "rise": -1.0}]
+		"pipe":
+			segments = [{"len": 18.0, "turn": side * 45.0, "curl": 70.0, "width": 8.0, "rise": -2.0}, {"len": 18.0, "turn": -side * 45.0}, {"len": 6.0, "curl": 0.0, "width": 6.0}]
+		"needle":
+			segments = [{"len": 6.0, "width": 2.6 - hard, "curl": 0.0}, {"len": 10.0}, {"len": 6.0, "width": 6.0}]
+		"ridge":
+			segments = [{"len": 6.0, "curl": -20.0 - 12.0 * hard, "width": 5.5}, {"len": 12.0, "turn": side * 15.0}, {"len": 6.0, "curl": 0.0, "width": 6.0}]
+		"kick":
+			segments = [{"len": 16.0, "rise": -6.0, "curl": 0.0, "width": 6.0}, {"len": 7.0, "rise": 1.7, "ease": "in"},
+				{"len": 4.0 + 2.0 * hard, "rise": -2.5, "gap": true}, {"len": 18.0, "width": 8.0, "curl": 30.0}, {"len": 5.0, "curl": 0.0, "width": 6.0}]
+	var nodes := builder.add_track(segments)
+	var first: float = from + segments[0]["len"] * 0.6
+	nodes.append(builder.add_gem(builder.gem_spot(Vector2(first, rng.randf_range(-1.0, 1.0)))))
+	nodes.append(builder.add_gem(builder.gem_spot(Vector2(track.length() - 3.0, rng.randf_range(-1.8, 1.8)))))
+	pieces.append({"end": track.length(), "nodes": nodes})
 
 
 func _update_endless(delta: float) -> void:
-	farthest_z = minf(farthest_z, ball.global_position.z)
-	var speed := clampf(3.5 + absf(farthest_z) * 0.009, 3.5, 8.5)
-	wall_z = minf(wall_z - speed * delta, ball.global_position.z + 26.0)
-	wall.position = Vector3(ball.global_position.x, 0, wall_z)
-	while pieces.back()["far"] > ball.global_position.z - 75.0:
+	var here: float = near["d"]
+	farthest = maxf(farthest, here)
+	var speed := clampf(5.0 + farthest * 0.009, 5.0, 12.0)
+	wall_d = maxf(wall_d + speed * delta, here - 32.0)
+	var track := builder.track
+	var sample: Dictionary = track.samples[track.index_at(wall_d)]
+	wall.position = sample["pos"] - sample["ahead"] * maxf(0.0, float(sample["d"]) - wall_d)
+	wall.rotation.y = -float(sample["heading"])
+	if track.length() < here + 90.0:                   # at most one a frame, to keep it smooth
 		_build_next_piece()
-	while pieces.size() > 1 and pieces[0]["far"] > wall_z + 3.0:
-		for node in pieces.pop_front()["nodes"]:
+	while pieces.size() > 1 and pieces[0]["end"] < wall_d - 4.0:
+		var old: Dictionary = pieces.pop_front()
+		for node in old["nodes"]:
 			if is_instance_valid(node):                # collected gems are already gone
 				node.queue_free()
-	if wall_z < ball.global_position.z + 0.4:
+		track.forget_before(old["end"])
+	if wall_d > here - 0.5:
 		sounds["fall"].play()
 		_set_state("finished", "Caught!")
+
+
+# ---------------------------------------------------------------- comet drop
+
+func _in_flight() -> bool:
+	return mode == "comet" and state == "play" and not landed and near["d"] > builder.track.length() - 1.0
+
+
+func _update_comet() -> void:
+	wings.visible = _in_flight()
+	if not landed:
+		if _in_flight() and ball.get_contact_count() > 0 and ball.global_position.y < target.position.y + 2.0:
+			landed = true
+			state_timer = 0.0
+			ball.linear_damp = 2.6                     # the target is grippy
+			ball.angular_damp = 4.0
+			sounds["bumper"].play()
+			_thump(1.0)
+	elif state_timer > 4.0 or (state_timer > 0.5 and ball.linear_velocity.length() < 0.5):
+		comet_score = comet_points() + gems_got * 10
+		sounds["goal" if comet_points() > 0 else "timeout"].play()
+		_set_state("finished", "%d!" % comet_score)
+
+
+func comet_points() -> int:
+	var off := Vector2(ball.global_position.x - target.position.x, ball.global_position.z - target.position.z).length()
+	var points := 0
+	for ring in TARGET_RINGS:
+		if off <= ring[0]:
+			points = ring[2]
+	return points
 
 
 # ---------------------------------------------------------------- world and sound
@@ -535,6 +652,20 @@ func _build_world() -> void:
 	ball.add_child(ball_light)
 	add_child(ball)
 
+	wings = Node3D.new()                    # Zip's glider, for Comet Drop
+	for side in [-1.0, 1.0]:
+		var wing_mesh := PrismMesh.new()
+		wing_mesh.left_to_right = 0.5 - side * 0.5
+		wing_mesh.size = Vector3(1.7, 1.0, 0.06)
+		wing_mesh.material = Builder.glow_material(Color("5dff7a"))
+		var wing := MeshInstance3D.new()
+		wing.mesh = wing_mesh
+		wing.position = Vector3(side * 1.4, 0.1, 0.1)
+		wing.rotation.x = -PI * 0.5
+		wings.add_child(wing)
+	add_child(wings)
+	wings.hide()
+
 	robot = (load("res://assets/robot.glb") as PackedScene).instantiate()
 	add_child(robot)
 	for part in ["LegL", "LegR", "ArmL", "ArmR"]:
@@ -620,12 +751,35 @@ func _physics_process(delta: float) -> void:
 	if state != "play" or mode == "title":
 		wanted = Vector2.ZERO
 	tilt = tilt.lerp(wanted, clampf(delta * 8.0, 0.0, 1.0))
-	# Screen right is world +X; screen up is world -Z (away from the camera).
-	var pull := Vector3(tilt.x * TILT_STRENGTH, -1.0, tilt.y * TILT_STRENGTH)
+	_find_place()
+	var speed := ball.linear_velocity
+	if mode != "title" and not ball.placing:
+		var knock := (speed - last_velocity).length()
+		if knock > 9.0 and ball.get_contact_count() > 0 and state == "play":
+			_thump(clampf(knock / 30.0, 0.2, 0.8))
+	last_velocity = speed
+	_turn_camera(delta)
+	# The stick is read from where the camera looks: up is always away from you.
+	var push := Vector3(tilt.x, 0, tilt.y).rotated(Vector3.UP, -cam_heading)
+	var force := (push * TILT_STRENGTH + Vector3.DOWN) * GRAVITY
+	if _in_flight():
+		force = push * FLIGHT_STEER + Vector3(wind, -FLIGHT_GRAVITY, 0)
 	if state != "finished" and state != "over":   # the ball floats to a stop behind the result screen
-		ball.apply_central_force(pull * GRAVITY * ball.mass)
+		ball.apply_central_force(force * ball.mass)
 	if mode == "endless" and state == "play" and not ball.placing:
 		_update_endless(delta)
+
+
+## The camera swings round behind the way the ball is going; the faster, the quicker.
+func _turn_camera(delta: float) -> void:
+	var flat := Vector2(ball.linear_velocity.x, ball.linear_velocity.z)
+	if flat.length() < 1.5 or mode in ["comet", "rush"] or state != "play":
+		return                                         # in open arenas a steady camera is easier
+	var off := angle_difference(cam_heading, atan2(flat.x, -flat.y))
+	var eagerness := clampf(flat.length() / 9.0, 0.0, 1.0)
+	if absf(off) > 2.2:
+		eagerness *= 0.25                              # rolling back towards you: don't spin round at once
+	cam_heading += clampf(off * 4.0, -CAMERA_TURN, CAMERA_TURN) * eagerness * delta
 
 
 func _process(delta: float) -> void:
@@ -646,20 +800,27 @@ func _update_rules(delta: float) -> void:
 	if ball.placing:
 		return
 	if state == "play":
-		if mode != "endless":
+		if mode == "comet":
+			_update_comet()
+		elif mode != "endless":
 			time_left = maxf(time_left - delta, 0.0)
-		if ball.global_position.y < start_pos.y - FALL_DEPTH:
+		if ball.global_position.y < _floor_below() - FALL_DEPTH:
 			falls += 1
 			sounds["fall"].play()
 			_set_state("fell", "Fell off!")
-		elif mode != "endless" and time_left == 0.0:
+		elif mode in ["course", "rush"] and time_left == 0.0:
 			sounds["timeout"].play()
 			_set_state("timeout", "Time's up!")
-	elif state == "fell" and state_timer > 1.0:
-		if mode == "endless":
+	elif state == "fell" and state_timer > (0.45 if mode == "course" else 0.8):
+		if mode == "course":
+			_restart_course()
+		elif mode == "comet":
+			_finish_turn(gems_got * 10)
+		elif mode == "endless":
 			_set_state("over", "")
 			_show_endless_result()
 		else:
+			time_left = maxf(time_left - 3.0, 0.1)
 			_respawn()
 			_set_state("play", "")
 	elif state == "timeout" and state_timer > 1.5:
@@ -668,6 +829,8 @@ func _update_rules(delta: float) -> void:
 			_show_rush_result()
 		else:
 			hud.show_result("Out of time", ["Gems %d of %d" % [gems_got, gems_total]], 0, false)
+	elif state == "finished" and state_timer > 1.5 and mode == "comet":
+		_finish_turn(comet_score)
 	elif state == "finished" and state_timer > 1.5:
 		_set_state("over", "")
 		if mode == "endless":
@@ -675,7 +838,11 @@ func _update_rules(delta: float) -> void:
 		else:
 			_show_course_result()
 
-	if mode == "endless":
+	hud.speed_label.text = "%d km/h" % roundi(ball.linear_velocity.length() * 3.6)
+	if mode == "comet":
+		hud.time_label.text = "Wind %s" % ("none" if wind == 0.0 else ("%d >>" if wind > 0.0 else "<< %d") % absi(int(wind)))
+		hud.gem_label.text = "%d gems" % gems_got
+	elif mode == "endless":
 		hud.time_label.text = "%d m" % endless_score()
 		hud.gem_label.text = "%d gems" % gems_got
 	elif mode == "rush":
@@ -686,20 +853,39 @@ func _update_rules(delta: float) -> void:
 		hud.gem_label.text = "%d / %d" % [gems_got, gems_total]
 
 
-## The camera trails the ball and rolls with the tilt, so the world looks tilted.
+func _floor_below() -> float:
+	if _in_flight() or landed:
+		return target.position.y
+	var floor_y: float = near["pos"].y
+	return floor_y
+
+
+## The camera trails the ball, drops back and widens with speed, and rolls with the tilt.
 func _move_camera(delta: float) -> void:
-	var target := ball.global_position
-	abyss.position = Vector3(target.x, -22, target.z)
+	var at := ball.global_position
+	abyss.position = Vector3(at.x, lerpf(abyss.position.y, near["pos"].y - 22.0, clampf(delta * 2.0, 0.0, 1.0)), at.z)
 	if mode == "title":
 		var angle := clock * 0.35
-		camera.global_position = target + Vector3(sin(angle) * 2.6, 1.0, -cos(angle) * 2.6)
-		camera.look_at(target + Vector3(0, -0.35, 0))
+		camera.fov = 75.0
+		camera.global_position = at + Vector3(sin(angle) * 2.6, 1.0, -cos(angle) * 2.6)
+		camera.look_at(at + Vector3(0, -0.35, 0))
 		return
-	target.y = maxf(target.y, start_pos.y - FALL_DEPTH)
-	camera.global_position = camera.global_position.lerp(target + CAMERA_OFFSET, clampf(delta * 6.0, 0.0, 1.0))
-	camera.look_at(target + Vector3(0, 0.6, -2.0))
-	camera.rotate_object_local(Vector3(0, 0, 1), tilt.x * 0.22)
-	camera.rotate_object_local(Vector3(1, 0, 0), -tilt.y * 0.08)
+	at.y = maxf(at.y, _floor_below() - FALL_DEPTH)
+	cam_speed = lerpf(cam_speed, ball.linear_velocity.length(), clampf(delta * 4.0, 0.0, 1.0))
+	camera.fov = 72.0 + minf(cam_speed, 32.0) * 0.8
+	var turn := Basis(Vector3.UP, -cam_heading)
+	var offset := CAMERA_OFFSET
+	if _in_flight():
+		offset = Vector3(0, 5.5, 7.5)                  # high enough to see the target
+	camera.global_position = camera.global_position.lerp(at + turn * offset, clampf(delta * 9.0, 0.0, 1.0))
+	camera.look_at(at + turn * Vector3(0, 0.6, -2.0))
+	camera.rotate_object_local(Vector3(0, 0, 1), tilt.x * 0.26)
+	camera.rotate_object_local(Vector3(1, 0, 0), -tilt.y * 0.1)
+	shake = maxf(0.0, shake - delta * 2.5)
+	camera.h_offset = sin(clock * 71.0) * shake * 0.25
+	camera.v_offset = sin(clock * 93.0) * shake * 0.25
+	wings.global_position = ball.global_position
+	wings.rotation = Vector3(tilt.y * 0.4, 0, -tilt.x * 0.6)
 
 
 ## Zip stays upright inside the ball, turns to face the way it rolls and runs to keep up.
@@ -711,7 +897,7 @@ func _animate_robot(delta: float) -> void:
 	var arm_lift := 0.0
 	if mode == "title":
 		arm_lift = 2.7 + sin(clock * 7.0) * 0.35           # wave
-	elif state == "fell" or ball.global_position.y < -5.0:
+	elif state == "fell" or (mode != "comet" and ball.global_position.y < _floor_below() - 2.5):
 		stride += delta * 26.0                            # panic
 		swing = 0.9
 		arm_lift = 2.6

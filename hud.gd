@@ -39,6 +39,7 @@ var title_label: Label
 var time_label: Label
 var gem_label: Label
 var message_label: Label
+var speed_label: Label
 var pause_button: Button
 var screen: Control
 
@@ -52,6 +53,8 @@ func _ready() -> void:
 	title_label = _readout(HORIZONTAL_ALIGNMENT_LEFT, 27)
 	time_label = _readout(HORIZONTAL_ALIGNMENT_CENTER, 54)
 	gem_label = _readout(HORIZONTAL_ALIGNMENT_RIGHT, 34)
+	speed_label = _readout(HORIZONTAL_ALIGNMENT_LEFT, 40)
+	speed_label.offset_top = 78.0
 	message_label = _readout(HORIZONTAL_ALIGNMENT_CENTER, 72)
 	_full(message_label)
 	message_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -73,10 +76,11 @@ func show_title(muted: bool, best_rush: int, best_endless: int) -> void:
 	var box := _open(0.25)
 	box.add_child(_text("MARBLE DRIFT", 84, PINK))
 	box.add_child(_text("Tilt the world. Mind the edge.", 30, Color.WHITE))
-	box.add_child(_gap(330))
+	box.add_child(_gap(290))
 	box.add_child(_button("Adventure", "select", 0, PINK))
 	box.add_child(_button("Gem Rush" + ("   best %d" % best_rush if best_rush > 0 else ""), "rush", 0, GOLD))
 	box.add_child(_button("Endless" + ("   best %d m" % best_endless if best_endless > 0 else ""), "endless", 0, CYAN))
+	box.add_child(_button("Party: pass the phone", "party", 0, Color("5dff7a")))
 	box.add_child(_button("Sound: off" if muted else "Sound: on", "mute", 0, Color("8a8fd0"), Vector2(560, 72), 30))
 
 
@@ -131,12 +135,49 @@ func show_result(title: String, lines: Array, stars: int, has_next: bool) -> voi
 	box.add_child(_button("Menu", "title", 0, Color("8a8fd0")))
 
 
-func show_pause(muted: bool) -> void:
+func show_party(players: int) -> void:
+	var box := _open(0.72)
+	box.add_child(_text("Party", 72, Color("5dff7a")))
+	box.add_child(_text("One phone, three rounds.\nPass it on after every turn.", 32, Color.WHITE))
+	box.add_child(_gap(20))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	box.add_child(row)
+	for count in [2, 3, 4]:
+		row.add_child(_button("%d players" % count, "players", count, Color("5dff7a") if count == players else Color("4a4f80"), Vector2(178, 84), 28))
+	box.add_child(_gap(20))
+	box.add_child(_button("Comet Drop", "party_comet", 0, PINK))
+	box.add_child(_text("Fly off the ramp, steer, stop on the bullseye", 26, Color.WHITE))
+	box.add_child(_button("Gem Grab", "party_gems", 0, GOLD))
+	box.add_child(_text("Most gems in 25 seconds", 26, Color.WHITE))
+	box.add_child(_gap(20))
+	box.add_child(_button("Back", "title", 0, Color("8a8fd0"), Vector2(560, 72), 30))
+
+
+## Between turns: what just happened, the scores, and whose turn it is. next < 0 means the game is over.
+func show_turn(title: String, scores: Array, next: int, hint: String) -> void:
+	var box := _open(0.72)
+	box.add_child(_text(title, 60, Color("5dff7a")))
+	box.add_child(_gap(16))
+	for i in scores.size():
+		box.add_child(_text("Player %d     %d" % [i + 1, scores[i]], 40, GOLD if scores[i] == scores.max() and scores[i] > 0 else Color.WHITE))
+	box.add_child(_gap(16))
+	if next >= 0:
+		box.add_child(_text(hint, 30, Color.WHITE))
+		box.add_child(_button("Player %d: go!" % (next + 1), "turn", 0, PINK))
+	else:
+		box.add_child(_button("Play again", "party", 0, PINK))
+	box.add_child(_button("Menu", "title", 0, Color("8a8fd0")))
+
+
+func show_pause(muted: bool, can_restart: bool) -> void:
 	var box := _open(0.6)
 	box.add_child(_text("Paused", 64, Color.WHITE))
 	box.add_child(_gap(30))
 	box.add_child(_button("Resume", "resume", 0, PINK))
-	box.add_child(_button("Restart", "retry", 0, CYAN))
+	if can_restart:
+		box.add_child(_button("Restart", "retry", 0, CYAN))
 	box.add_child(_button("Sound: off" if muted else "Sound: on", "mute", 0, Color("8a8fd0")))
 	box.add_child(_button("Menu", "title", 0, Color("8a8fd0")))
 

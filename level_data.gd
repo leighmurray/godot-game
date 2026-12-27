@@ -1,6 +1,8 @@
 extends RefCounted
-## All course data. Positions are centres; a course runs towards -Z. "par" is the time for the third star.
-## A box is [position, size] or [position, size, rotation in degrees].
+## All course data. Courses are built from track segments: see track.gd for what they can do.
+## Everything placed on a course uses Vector2(distance along the track, distance right of the middle).
+## "par" is the time for the third star. "shots" are the gold pads: risky shortcuts that throw the ball
+## from one point of the track to another in "time" seconds.
 
 const PER_WORLD := 4
 
@@ -11,193 +13,136 @@ const WORLDS := [
 ]
 
 const COURSES := [
-	{
-		"name": "First Roll", "time": 60.0, "par": 10.0, "start": Vector3(0, 1, 1),
-		"line": Color("1fd8ff"), "rim": Color("ff2d95"),
-		"boxes": [
-			[Vector3(0, -0.5, -2), Vector3(8, 1, 10)],
-			[Vector3(0, -0.5, -17), Vector3(5, 1, 20)],
-			[Vector3(0, -0.5, -32), Vector3(9, 1, 10)],
+	{	# One idea: rolling downhill is fast.
+		"name": "First Drop", "time": 60.0, "par": 9.0, "line": Color("1fd8ff"), "rim": Color("ff2d95"),
+		"track": [
+			{"len": 12.0, "width": 7.0}, {"len": 24.0, "rise": -7.0, "curl": 30.0},
+			{"len": 22.0, "turn": 60.0, "curl": 45.0}, {"len": 22.0, "turn": -60.0}, {"len": 16.0, "curl": 0.0},
 		],
-		"movers": [],
-		"crystals": [Vector3(0, 0.9, -8), Vector3(0, 0.9, -12), Vector3(0, 0.9, -16), Vector3(0, 0.9, -20), Vector3(0, 0.9, -24)],
-		"goal": Vector3(0, 0, -34),
+		"gems": [Vector2(16, 0), Vector2(24, 0), Vector2(32, 0), Vector2(48, -2), Vector2(70, 2)],
+		"shots": [{"from": Vector2(38, 2.4), "to": Vector2(82, 0), "time": 1.9}],
 	},
-	{
-		"name": "Switchback", "time": 75.0, "par": 18.0, "start": Vector3(0, 1, 0),
-		"line": Color("ff7a1f"), "rim": Color("ffe14a"),
-		"boxes": [
-			[Vector3(0, -0.5, -6), Vector3(6, 1, 16)],
-			[Vector3(7, -0.5, -12), Vector3(14, 1, 4)],
-			[Vector3(12, -0.5, -22), Vector3(4, 1, 16)],
-			[Vector3(6, -0.5, -29), Vector3(10, 1, 2)],
-			[Vector3(0, -0.5, -34), Vector3(6, 1, 10)],
+	{	# Ride the walls round the bends.
+		"name": "Snake Pipe", "time": 60.0, "par": 12.0, "line": Color("ff7a1f"), "rim": Color("ffe14a"),
+		"track": [
+			{"len": 9.0, "width": 7.0}, {"len": 9.0, "curl": 75.0, "width": 9.0, "rise": -2.0},
+			{"len": 30.0, "turn": 100.0}, {"len": 44.0, "turn": -180.0, "rise": -2.0}, {"len": 26.0, "turn": 80.0},
+			{"len": 14.0, "curl": 0.0, "width": 7.0},
 		],
-		"movers": [],
-		"crystals": [Vector3(7, 0.9, -12), Vector3(12, 0.9, -18), Vector3(12, 0.9, -24), Vector3(8, 0.9, -29), Vector3(4, 0.9, -29), Vector3(0, 0.9, -33)],
-		"goal": Vector3(0, 0, -37),
+		"gems": [Vector2(18, 0), Vector2(34, -3), Vector2(48, 0), Vector2(60, 3), Vector2(72, 3), Vector2(104, -3)],
+		"shots": [{"from": Vector2(40, 3.0), "to": Vector2(94, 0), "time": 1.7}],
 	},
-	{
-		"name": "Updraft", "time": 90.0, "par": 18.0, "start": Vector3(0, 1, 0),
-		"line": Color("a04dff"), "rim": Color("3dff9e"),
-		"boxes": [
-			[Vector3(0, -0.5, -3), Vector3(6, 1, 10)],
-			[Vector3(0, 0.81, -12.96), Vector3(5, 1, 10), Vector3(15, 0, 0)],
-			[Vector3(0, 2.09, -21.5), Vector3(6, 1, 8)],
-			[Vector3(0, 2.09, -44), Vector3(8, 1, 9)],
+	{	# Hills: too fast and the crests throw you.
+		"name": "Big Dipper", "time": 60.0, "par": 10.0, "line": Color("2fff8a"), "rim": Color("35e8ff"),
+		"track": [
+			{"len": 10.0, "width": 6.0}, {"len": 18.0, "rise": -9.0}, {"len": 14.0, "rise": 5.0}, {"len": 16.0, "rise": -8.0},
+			{"len": 13.0, "rise": 4.0}, {"len": 14.0, "rise": -4.0}, {"len": 14.0},
 		],
-		"movers": [
-			{"a": Vector3(0, 2.09, -27.6), "b": Vector3(0, 2.09, -37.4), "size": Vector3(4, 1, 4), "period": 7.0},
-		],
-		"crystals": [Vector3(0, 2.2, -12.8), Vector3(-2, 3.5, -21), Vector3(2, 3.5, -21), Vector3(0, 3.5, -42)],
-		"goal": Vector3(0, 2.59, -46),
+		"gems": [Vector2(20, 0), Vector2(28, 0), Vector2(42, 0), Vector2(58, 0), Vector2(71, 0)],
+		"shots": [{"from": Vector2(9, 2.0), "to": Vector2(60, 0), "time": 2.3}],
 	},
-	{
-		"name": "Pinball", "time": 75.0, "par": 15.0, "start": Vector3(0, 1, 0),
-		"line": Color("ff3d8b"), "rim": Color("2fd9ff"),
-		"boxes": [
-			[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
-			[Vector3(0, -0.5, -17), Vector3(10, 1, 24)],
-			[Vector3(0, -0.5, -34), Vector3(6, 1, 10)],
+	{	# Commit to the jump.
+		"name": "Kicker", "time": 60.0, "par": 10.0, "line": Color("c04dff"), "rim": Color("ff8a2f"),
+		"track": [
+			{"len": 9.0, "width": 6.0}, {"len": 24.0, "rise": -9.0, "curl": 25.0}, {"len": 9.0, "rise": 2.6, "ease": "in", "curl": 0.0},
+			{"len": 9.0, "rise": -3.0, "gap": true},
+			{"len": 24.0, "width": 9.0, "curl": 40.0, "rise": -3.0}, {"len": 24.0, "turn": 75.0, "curl": 50.0}, {"len": 14.0, "curl": 0.0, "width": 7.0},
 		],
-		"movers": [],
-		"bumpers": [Vector3(-2.5, 0, -9), Vector3(2.5, 0, -9), Vector3(0, 0, -13), Vector3(-3, 0, -17), Vector3(3, 0, -17), Vector3(0, 0, -21), Vector3(-2.5, 0, -25), Vector3(2.5, 0, -25)],
-		"crystals": [Vector3(0, 0.9, -9), Vector3(-2.4, 0.9, -13), Vector3(2.4, 0.9, -13), Vector3(0, 0.9, -17), Vector3(-2.4, 0.9, -21), Vector3(2.4, 0.9, -21), Vector3(0, 0.9, -25)],
-		"goal": Vector3(0, 0, -37),
+		"gems": [Vector2(16, 0), Vector2(26, 0), Vector2(60, 0), Vector2(74, 0), Vector2(88, -2.5)],
+		"boosts": [Vector3(35, 0, 22)],
+		"shots": [{"from": Vector2(66, 3.0), "to": Vector2(104, 0), "time": 1.7}],
 	},
-	{
-		"name": "Turnstile", "time": 90.0, "par": 20.0, "start": Vector3(0, 1, 0),
-		"line": Color("2f8dff"), "rim": Color("ffb020"),
-		"boxes": [
-			[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
-			[Vector3(0, -0.5, -11), Vector3(10, 1, 12)],
-			[Vector3(0, -0.5, -20), Vector3(3, 1, 6)],
-			[Vector3(0, -0.5, -29), Vector3(10, 1, 12)],
-			[Vector3(0, -0.5, -39), Vector3(6, 1, 8)],
+	{	# A spiral down. Dropping off the inside to the ring below is the shortcut.
+		"name": "Corkscrew", "time": 60.0, "par": 14.0, "line": Color("35e0ff"), "rim": Color("a6ff3d"),
+		"track": [
+			{"len": 9.0, "width": 6.0}, {"len": 8.0, "rise": -1.0},
+			{"len": 108.0, "turn": 540.0, "rise": -16.0, "bank": 10.0, "curl": 40.0, "width": 6.5}, {"len": 16.0, "curl": 0.0},
 		],
-		"movers": [],
-		"spinners": [
-			{"at": Vector3(0, 0.5, -11), "length": 8.0, "speed": 0.8},
-			{"at": Vector3(0, 0.5, -29), "length": 8.0, "speed": -1.0},
-		],
-		"crystals": [Vector3(-3.2, 0.9, -11), Vector3(3.2, 0.9, -11), Vector3(0, 0.9, -20), Vector3(-3.2, 0.9, -29), Vector3(3.2, 0.9, -29)],
-		"goal": Vector3(0, 0, -41),
+		"gems": [Vector2(30, 0), Vector2(48, 1.5), Vector2(66, 0), Vector2(84, -2), Vector2(104, 0), Vector2(122, 0)],
 	},
-	{
-		"name": "Tightrope", "time": 120.0, "par": 32.0, "start": Vector3(0, 1, 0),
-		"line": Color("19c98f"), "rim": Color("ff4fd8"),
-		"boxes": [
-			[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
-			[Vector3(0, -0.5, -11), Vector3(1.5, 1, 12)],
-			[Vector3(0, -0.5, -19.5), Vector3(5, 1, 5)],
-			[Vector3(7.5, -0.5, -19.5), Vector3(10, 1, 1.5)],
-			[Vector3(14.5, -0.5, -19.5), Vector3(4, 1, 5)],
-			[Vector3(14.5, -0.5, -38.5), Vector3(5, 1, 5)],
-			[Vector3(14.5, -0.5, -46), Vector3(1.5, 1, 10)],
-			[Vector3(14.5, -0.5, -54), Vector3(6, 1, 6)],
+	{	# The floor falls away on both sides.
+		"name": "Razorback", "time": 60.0, "par": 16.0, "line": Color("ff4d6d"), "rim": Color("ffd23d"),
+		"track": [
+			{"len": 10.0, "width": 6.0}, {"len": 10.0, "curl": -32.0, "width": 5.0}, {"len": 18.0}, {"len": 26.0, "turn": 45.0},
+			{"len": 8.0, "curl": 0.0, "width": 6.0}, {"len": 10.0, "curl": -40.0, "width": 4.5}, {"len": 16.0, "rise": -2.0}, {"len": 12.0, "curl": 0.0, "width": 7.0},
 		],
-		"movers": [
-			{"a": Vector3(14.5, -0.5, -24.1), "b": Vector3(14.5, -0.5, -33.9), "size": Vector3(4, 1, 4), "period": 7.0},
-		],
-		"crystals": [Vector3(0, 0.9, -9), Vector3(0, 0.9, -13), Vector3(5, 0.9, -19.5), Vector3(9, 0.9, -19.5), Vector3(14.5, 0.9, -38.5), Vector3(14.5, 0.9, -44), Vector3(14.5, 0.9, -48)],
-		"goal": Vector3(14.5, 0, -55),
+		"gems": [Vector2(22, 0), Vector2(32, 1), Vector2(44, -1), Vector2(56, 0), Vector2(84, 0)],
+		"shots": [{"from": Vector2(8, -2.2), "to": Vector2(66, 0), "time": 2.4}],
 	},
-	{
-		"name": "Launch Pad", "time": 60.0, "par": 12.0, "start": Vector3(0, 1, 1),
-		"line": Color("ff8a2f"), "rim": Color("3df0ff"),
-		"boxes": [
-			[Vector3(0, -0.5, -4), Vector3(6, 1, 14)],
-			[Vector3(0, -0.5, -22), Vector3(6, 1, 10)],
-			[Vector3(0, 1.5, -38), Vector3(6, 1, 12)],
+	{	# A stormy floor.
+		"name": "Rough Sea", "time": 60.0, "par": 13.0, "line": Color("1f9dff"), "rim": Color("ff2d95"),
+		"track": [
+			{"len": 9.0, "width": 7.0}, {"len": 36.0, "wave": Vector2(1.2, 5)}, {"len": 28.0, "turn": 90.0, "wave": Vector2(1.0, 4), "bank": 12.0},
+			{"len": 24.0, "wave": Vector2(2.2, 3), "rise": -3.0, "width": 5.5}, {"len": 14.0, "width": 7.0},
 		],
-		"jumps": [
-			{"at": Vector3(0, 0, -9.5), "velocity": Vector3(0, 14, -11)},
-			{"at": Vector3(0, 0, -25.5), "velocity": Vector3(0, 16, -11)},
-		],
-		"crystals": [Vector3(0, 0.9, -5), Vector3(0, 3.6, -13.5), Vector3(-2, 0.9, -22), Vector3(2, 0.9, -22), Vector3(0, 4.6, -29.5), Vector3(0, 2.9, -38)],
-		"goal": Vector3(0, 2, -42),
+		"gems": [Vector2(13, -2), Vector2(20, 2), Vector2(27, -2), Vector2(34, 2), Vector2(59, 0), Vector2(85, 0)],
+		"shots": [{"from": Vector2(42, 2.4), "to": Vector2(76, 0), "time": 1.6}],
 	},
-	{
-		"name": "Crumble", "time": 60.0, "par": 14.0, "start": Vector3(0, 1, 0),
-		"line": Color("ff3b3b"), "rim": Color("ffd23d"),
-		"boxes": [
-			[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
-			[Vector3(5, -0.5, -24), Vector3(6, 1, 8)],
+	{	# Two bowls with a hole in the bottom. Swing round it.
+		"name": "The Drain", "time": 60.0, "par": 11.0, "line": Color("3df0ff"), "rim": Color("ff5b2e"),
+		"track": [
+			{"len": 9.0, "width": 6.0}, {"len": 12.0, "rise": -3.0}, {"len": 26.0, "gap": true}, {"len": 9.0, "width": 7.0},
+			{"len": 14.0, "turn": 40.0, "rise": -3.0, "curl": 30.0}, {"len": 6.0, "curl": 0.0}, {"len": 24.0, "gap": true}, {"len": 14.0, "width": 7.0},
 		],
-		"crumbles": [Vector3(0, -0.5, -6.25), Vector3(0, -0.5, -8.75), Vector3(0, -0.5, -11.25), Vector3(2.5, -0.5, -11.25), Vector3(5, -0.5, -11.25), Vector3(5, -0.5, -13.75), Vector3(5, -0.5, -16.25), Vector3(5, -0.5, -18.75)],
-		"crystals": [Vector3(0, 0.9, -8.75), Vector3(2.5, 0.9, -11.25), Vector3(5, 0.9, -15), Vector3(3, 0.9, -23), Vector3(7, 0.9, -23)],
-		"goal": Vector3(5, 0, -26),
+		"dishes": [{"at": 34.0, "radius": 13.2, "depth": 3.5, "hole": 3.0}, {"at": 88.0, "radius": 12.2, "depth": 3.0, "hole": 4.5}],
+		"gems": [Vector2(15, 0), Vector2(51, 0), Vector2(62, 0), Vector2(104, 0)],
+		"shots": [{"from": Vector2(72, 2.4), "to": Vector2(105, 0), "time": 1.9}],
 	},
-	{
-		"name": "Speedway", "time": 45.0, "par": 9.0, "start": Vector3(0, 1, 1),
-		"line": Color("35e0ff"), "rim": Color("ff5b2e"),
-		"boxes": [
-			[Vector3(0, -0.5, -6), Vector3(5, 1, 18)],
-			[Vector3(0, -1.5, -30), Vector3(6, 1, 22)],
-			[Vector3(0, -1.5, -62), Vector3(10, 1, 24)],
+	{	# Slow hands.
+		"name": "Needle", "time": 60.0, "par": 17.0, "line": Color("ff3b3b"), "rim": Color("ffe14a"),
+		"track": [
+			{"len": 10.0, "width": 6.0}, {"len": 18.0, "width": 1.8}, {"len": 16.0, "turn": 50.0, "width": 2.0}, {"len": 9.0, "width": 6.0},
+			{"len": 18.0, "width": 1.3}, {"len": 14.0, "turn": -50.0, "width": 1.6}, {"len": 12.0, "width": 7.0},
 		],
-		"boosts": [
-			{"at": Vector3(0, 0, -8), "velocity": Vector3(0, 0, -22)},
-			{"at": Vector3(0, -1, -27), "velocity": Vector3(0, 0, -22)},
-		],
-		"jumps": [{"at": Vector3(0, -1, -38), "velocity": Vector3(0, 15, -16)}],
-		"crystals": [Vector3(0, 0.9, -5), Vector3(0, 0.9, -13), Vector3(0, -0.1, -30), Vector3(0, -0.1, -34), Vector3(0, 2.7, -45), Vector3(0, -0.1, -60)],
-		"goal": Vector3(0, -1, -70),
+		"gems": [Vector2(22, 0), Vector2(36, 0), Vector2(48, 2), Vector2(64, 0), Vector2(78, 0)],
+		"shots": [{"from": Vector2(8, 2.2), "to": Vector2(49, 0), "time": 2.2}],
 	},
-	{
-		"name": "Crossfire", "time": 90.0, "par": 22.0, "start": Vector3(0, 1, 0),
-		"line": Color("c04dff"), "rim": Color("a6ff3d"),
-		"boxes": [
-			[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
-			[Vector3(0, -0.5, -11.2), Vector3(4, 1, 4)],
-			[Vector3(0, -0.5, -22.4), Vector3(8, 1, 10)],
+	{	# Never stop.
+		"name": "Domino Run", "time": 60.0, "par": 9.0, "line": Color("ffd23d"), "rim": Color("ff3b3b"),
+		"track": [
+			{"len": 9.0, "width": 6.0}, {"len": 20.0, "gap": true}, {"len": 8.0, "width": 5.0},
+			{"len": 25.0, "turn": 90.0, "gap": true}, {"len": 14.0, "width": 7.0},
 		],
-		"movers": [
-			{"a": Vector3(-3, -0.5, -7.1), "b": Vector3(3, -0.5, -7.1), "size": Vector3(4, 1, 4), "period": 6.0},
-			{"a": Vector3(3, -0.5, -15.3), "b": Vector3(-3, -0.5, -15.3), "size": Vector3(4, 1, 4), "period": 5.0},
-		],
-		"bumpers": [Vector3(-2, 0, -21), Vector3(2, 0, -21)],
-		"crystals": [Vector3(-3, 0.9, -7.1), Vector3(3, 0.9, -7.1), Vector3(0, 0.9, -11.2), Vector3(-3, 0.9, -15.3), Vector3(3, 0.9, -15.3), Vector3(0, 0.9, -21)],
-		"goal": Vector3(0, 0, -25),
+		"crumbles": [10.25, 12.75, 15.25, 17.75, 20.25, 22.75, 25.25, 27.75, 38.25, 40.75, 43.25, 45.75, 48.25, 50.75, 53.25, 55.75, 58.25, 60.75],
+		"gems": [Vector2(14, 0), Vector2(24, 0), Vector2(33, 0), Vector2(44, 0), Vector2(56, 0)],
+		"shots": [{"from": Vector2(35, 1.6), "to": Vector2(68, 0), "time": 1.8}],
 	},
-	{
-		"name": "Spiral Climb", "time": 90.0, "par": 24.0, "start": Vector3(0, 1, 0),
-		"line": Color("2fff8a"), "rim": Color("ff4d6d"),
-		"boxes": [
-			[Vector3(0, -0.5, -1), Vector3(6, 1, 8)],
-			[Vector3(0, 0.81, -9.96), Vector3(4, 1, 10), Vector3(15, 0, 0)],
-			[Vector3(0, 2.09, -17), Vector3(5, 1, 5)],
-			[Vector3(7.46, 3.4, -17), Vector3(10, 1, 4), Vector3(0, 0, 15)],
-			[Vector3(14.5, 4.68, -17), Vector3(5, 1, 5)],
-			[Vector3(14.5, 5.99, -24.46), Vector3(3, 1, 10), Vector3(15, 0, 0)],
-			[Vector3(14.5, 7.27, -32.5), Vector3(6, 1, 7)],
+	{	# Read the gaps.
+		"name": "Hammer Alley", "time": 60.0, "par": 14.0, "line": Color("c04dff"), "rim": Color("ff8a2f"),
+		"track": [
+			{"len": 10.0, "width": 8.0}, {"len": 10.0, "curl": 25.0}, {"len": 50.0, "rise": -5.0}, {"len": 22.0, "turn": 70.0, "curl": 40.0}, {"len": 14.0, "curl": 0.0},
 		],
-		"crystals": [Vector3(0, 2.2, -10), Vector3(0, 3.5, -17), Vector3(7.5, 4.8, -17), Vector3(14.5, 6.1, -17), Vector3(14.5, 7.4, -25)],
-		"goal": Vector3(14.5, 7.77, -34),
+		"slides": [
+			{"at": 26.0, "reach": 2.5, "period": 3.2, "phase": 0.0}, {"at": 36.0, "reach": 2.5, "period": 2.8, "phase": 0.5},
+			{"at": 46.0, "reach": 2.5, "period": 2.5, "phase": 0.25}, {"at": 56.0, "reach": 2.5, "period": 2.2, "phase": 0.75},
+		],
+		"gems": [Vector2(16, 0), Vector2(31, 2), Vector2(41, -2), Vector2(51, 2), Vector2(66, 0), Vector2(82, -2)],
+		"shots": [{"from": Vector2(8, -3.2), "to": Vector2(64, 0), "time": 2.4}],
 	},
-	{
-		"name": "The Gauntlet", "time": 120.0, "par": 28.0, "start": Vector3(0, 1, 1),
-		"line": Color("ff2d95"), "rim": Color("ffffff"),
-		"boxes": [
-			[Vector3(0, -0.5, -4), Vector3(6, 1, 14)],
-			[Vector3(0, -0.5, -24.5), Vector3(10, 1, 15)],
-			[Vector3(0, -0.5, -44.5), Vector3(10, 1, 10)],
-			[Vector3(0, -0.5, -52.5), Vector3(6, 1, 6)],
+	{	# Everything at once.
+		"name": "Meteor", "time": 90.0, "par": 24.0, "line": Color("ff2d95"), "rim": Color("ffffff"),
+		"track": [
+			{"len": 10.0, "width": 6.0}, {"len": 26.0, "rise": -9.0, "curl": 30.0}, {"len": 9.0, "rise": 2.6, "ease": "in", "curl": 0.0},
+			{"len": 9.0, "rise": -3.0, "gap": true}, {"len": 24.0, "width": 9.0, "curl": 45.0},
+			{"len": 78.0, "turn": -360.0, "rise": -11.0, "bank": 10.0, "curl": 45.0, "width": 7.0}, {"len": 10.0, "curl": 0.0},
+			{"len": 14.0, "turn": 40.0, "width": 2.0}, {"len": 8.0, "width": 6.0}, {"len": 26.0, "wave": Vector2(1.3, 4)}, {"len": 14.0},
 		],
-		"jumps": [{"at": Vector3(0, 0, -9.5), "velocity": Vector3(0, 14, -11)}],
-		"spinners": [{"at": Vector3(0, 0.5, -26), "length": 8.0, "speed": 0.9}],
-		"crumbles": [Vector3(0, -0.5, -33.25), Vector3(0, -0.5, -35.75), Vector3(0, -0.5, -38.25)],
-		"bumpers": [Vector3(-2.5, 0, -43), Vector3(2.5, 0, -43), Vector3(0, 0, -46.5)],
-		"crystals": [Vector3(0, 0.9, -5), Vector3(0, 3.6, -13.5), Vector3(-3.4, 0.9, -26), Vector3(3.4, 0.9, -26), Vector3(0, 0.9, -35.75), Vector3(0, 0.9, -43), Vector3(-2.4, 0.9, -46.5), Vector3(2.4, 0.9, -46.5)],
-		"goal": Vector3(0, 0, -54),
+		"boosts": [Vector3(37, 0, 22)],
+		"gems": [Vector2(18, 0), Vector2(30, 0), Vector2(64, 0), Vector2(98, 0), Vector2(120, 0), Vector2(144, 0), Vector2(171, 0), Vector2(192, 0)],
+		"shots": [{"from": Vector2(162, 2.2), "to": Vector2(187, 0), "time": 1.6}],
 	},
 ]
 
-## Gem Rush: collect as many gems as possible in the arena before the clock runs out.
+## Gem Rush: collect as many gems as possible in the bowl before the clock runs out.
 const RUSH := {
-	"start": Vector3(0, 1, 0), "line": Color("1fd8ff"), "rim": Color("ffe14a"),
-	"boxes": [[Vector3(0, -0.5, 0), Vector3(20, 1, 20)]],
-	"bumpers": [Vector3(-5, 0, -5), Vector3(5, 0, -5), Vector3(-5, 0, 5), Vector3(5, 0, 5)],
-	"spinners": [{"at": Vector3(0, 0.5, -7.5), "length": 5.0, "speed": 1.2}, {"at": Vector3(0, 0.5, 7.5), "length": 5.0, "speed": -1.2}],
-	"crystals": [],
+	"line": Color("1fd8ff"), "rim": Color("ffe14a"), "gems": [],
+	"dishes": [{"radius": 13.0, "depth": 2.6, "hole": 0.0}],
+	"posts": [Vector2(6, 0), Vector2(-6, 0), Vector2(0, 6), Vector2(0, -6)],
+}
+
+## Comet Drop: race down the ramp, fly, and stop as near the middle of the target as you can.
+const COMET := {
+	"line": Color("c04dff"), "rim": Color("35e8ff"),
+	"track": [{"len": 10.0, "width": 6.0, "curl": 20.0}, {"len": 34.0, "rise": -18.0, "curl": 45.0}, {"len": 12.0, "rise": 4.5, "ease": "in", "curl": 15.0}],
+	"gems": [],
 }
