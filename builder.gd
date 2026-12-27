@@ -66,6 +66,7 @@ func build(level: Dictionary) -> void:
 		var mover := AnimatableBody3D.new()
 		spot.origin += spot.basis.y * 1.2
 		mover.transform = spot
+		mover.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 		_add_box(mover, size, loose_material)
 		_add_rims(mover, size)
 		root.add_child(mover)

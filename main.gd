@@ -95,6 +95,9 @@ var muted: bool = false
 
 
 func _ready() -> void:
+	# Physics runs 60 times a second. On faster screens the engine fills in the frames between, but only
+	# for things physics moves (ball, sliding blocks, chasing wall); everything else moves every frame.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	rng.randomize()
 	_load_progress()
 	builder = Builder.new()
@@ -214,6 +217,8 @@ func play_endless() -> void:
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mesh.material = material
 	wall = MeshInstance3D.new()
+	wall.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	wall.position = Vector3(0, 0, 24)
 	wall.mesh = mesh
 	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	level_root.add_child(wall)
@@ -655,6 +660,7 @@ func _build_world() -> void:
 
 	# The ball: clear glass with glowing seams, so you can see it roll.
 	ball = Ball.new()
+	ball.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	ball.gravity_scale = 0.0          # gravity is applied by hand so it can be tilted
 	ball.continuous_cd = true
 	ball.can_sleep = false
@@ -905,9 +911,14 @@ func _floor_below() -> float:
 	return floor_y
 
 
+## Where the ball is drawn this frame, which can be between two physics steps.
+func _ball_seen() -> Vector3:
+	return ball.get_global_transform_interpolated().origin
+
+
 ## The camera trails the ball, drops back and widens with speed, and rolls with the tilt.
 func _move_camera(delta: float) -> void:
-	var at := ball.global_position
+	var at := _ball_seen()
 	abyss.position = Vector3(at.x, lerpf(abyss.position.y, near["pos"].y - 22.0, clampf(delta * 2.0, 0.0, 1.0)), at.z)
 	if mode == "title":
 		var angle := clock * 0.35
@@ -922,20 +933,20 @@ func _move_camera(delta: float) -> void:
 	var offset := CAMERA_OFFSET
 	if _in_flight():
 		offset = Vector3(0, 7.0, 8.0)                  # high enough to see the target
-	camera.global_position = camera.global_position.lerp(at + turn * offset, clampf(delta * 9.0, 0.0, 1.0))
+	camera.global_position = camera.global_position.lerp(at + turn * offset, 1.0 - exp(-delta * 9.5))
 	camera.look_at(at + turn * Vector3(0, 0.6, -2.0))
 	camera.rotate_object_local(Vector3(0, 0, 1), tilt.x * 0.26)
 	camera.rotate_object_local(Vector3(1, 0, 0), -tilt.y * 0.1)
 	shake = maxf(0.0, shake - delta * 2.5)
 	camera.h_offset = sin(clock * 71.0) * shake * 0.25
 	camera.v_offset = sin(clock * 93.0) * shake * 0.25
-	wings.global_position = ball.global_position
+	wings.global_position = _ball_seen()
 	wings.rotation = Vector3(tilt.y * 0.4, 0, -tilt.x * 0.6)
 
 
 ## Zip stays upright inside the ball, turns to face the way it rolls and runs to keep up.
 func _animate_robot(delta: float) -> void:
-	robot.global_position = ball.global_position
+	robot.global_position = _ball_seen()
 	var flat := Vector3(ball.linear_velocity.x, 0, ball.linear_velocity.z)
 	var speed := flat.length()
 	var swing := 0.0

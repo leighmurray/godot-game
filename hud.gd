@@ -5,6 +5,7 @@ extends CanvasLayer
 signal chosen(action: String, value: int)
 
 const Data := preload("res://level_data.gd")
+const Quality := preload("res://quality.gd")
 const PINK := Color("ff2d95")
 const CYAN := Color("35e8ff")
 const GOLD := Color("ffd23d")
@@ -42,6 +43,7 @@ var message_label: Label
 var speed_label: Label
 var pause_button: Button
 var fps_label: Label
+var quality: Quality
 var _frames: int = 0
 var _elapsed: float = 0.0
 var _slowest: float = 0.0
@@ -73,6 +75,8 @@ func _ready() -> void:
 	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fps_label.z_index = 10                             # stays on top of the menus
 	add_child(fps_label)
+	quality = Quality.new()
+	add_child(quality)
 
 
 ## Frames a second, and what the slowest single frame would come to: that one is the stutter you feel.
@@ -81,7 +85,7 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_slowest = maxf(_slowest, delta)
 	if _elapsed >= 0.5:
-		fps_label.text = "%d fps   low %d" % [roundi(_frames / _elapsed), roundi(1.0 / _slowest)]
+		fps_label.text = "%d fps   low %d   sharpness %d%%" % [roundi(_frames / _elapsed), roundi(1.0 / _slowest), roundi(quality.scale * 100.0)]
 		_frames = 0
 		_elapsed = 0.0
 		_slowest = 0.0
