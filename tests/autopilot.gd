@@ -258,8 +258,8 @@ func _comet() -> void:
 	if game.state == "finished" and last_state == "play":
 		last_state = "finished"
 		var slid: Vector3 = game.ball.global_position - touch_spot
-		if comet_games < 2:
-			print("comet turn slide: %.2f, %.2f from speed %.1f, %.1f" % [slid.x, slid.z, touch_speed.x, touch_speed.z])
+		if game.ball.global_position.distance_to(promised) > 1.2:
+			print("comet turn odd: touched %s at speed %s, slid %s, marker %s, target %s, timer %.2f" % [touch_spot, touch_speed, slid, promised, game.target.position, game.state_timer])
 		marker_error = maxf(marker_error, game.ball.global_position.distance_to(promised))
 	if game.state != "play":
 		return
