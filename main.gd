@@ -913,7 +913,9 @@ func _floor_below() -> float:
 
 ## Where the ball is drawn this frame, which can be between two physics steps.
 func _ball_seen() -> Vector3:
-	return ball.get_global_transform_interpolated().origin
+	var seen := ball.get_global_transform_interpolated().origin
+	# Just after a respawn the in-between position still belongs to the old place.
+	return ball.global_position if ball.placing or seen.distance_to(ball.global_position) > 3.0 else seen
 
 
 ## The camera trails the ball, drops back and widens with speed, and rolls with the tilt.
