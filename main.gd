@@ -446,8 +446,9 @@ func _find_place() -> void:
 
 
 func _set_state(new_state: String, message: String) -> void:
+	if state == "play" and new_state != "play":
+		took = clock                                   # not again when the result screen comes up
 	state = new_state
-	took = clock
 	ball.angular_damp = 0.4
 	ball.linear_damp = 3.0 if new_state in ["finished", "over"] else 0.05
 	state_timer = 0.0
